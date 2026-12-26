@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ClinicalDocument xmlns="urn:hl7-org:v3" xmlns:sdtc="urn:hl7-org:sdtc" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><component><structuredBody><component><section>
+  <templateId root="2.16.840.1.113883.10.20.2.5" />
+  <code code="10210-3" 
+          codeSystem="2.16.840.1.113883.6.1" 
+          codeSystemName="LOINC" 
+          displayName="Physical findings of General status Narrative" />
+  <title>GENERAL STATUS</title>
+  <text>
+    <paragraph>Alert and in good spirits, no acute distress.
+       </paragraph>
+  </text>
+</section></component></structuredBody></component></ClinicalDocument>
