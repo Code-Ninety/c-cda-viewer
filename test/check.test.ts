@@ -1,0 +1,75 @@
+import { describe, expect, test } from 'vitest';
+import { checkDocument } from '../src/core/check.ts';
+import { readDocument } from '../src/core/document.ts';
+import { record, sample, sections } from './support.ts';
+
+const HEADER = '<templateId root="2.16.840.1.113883.10.20.22.1.1" extension="2015-08-01"/>';
+const check = (text: string | Uint8Array) => checkDocument(readDocument(text));
+
+test('a document without a template we know is not checked, and the report says so', () => {
+  expect(check(record('<title>x</title>'))).toEqual({ checked: [], findings: [] });
+});
+
+test('names what it checked and what it found, with place, path and rule', () => {
+  const { checked, findings } = check(record(`\n${HEADER}`));
+  expect(checked).toEqual([
+    {
+      root: '2.16.840.1.113883.10.20.22.1.1',
+      extension: '2015-08-01',
+      name: 'US Realm Header',
+      path: '/ClinicalDocument',
+    },
+  ]);
+  const title = findings.find(({ rule }) => rule === '1198-5254');
+  expect(title).toEqual({
+    rule: '1198-5254',
+    path: '/ClinicalDocument',
+    line: 1,
+    column: 1,
+    message: 'ClinicalDocument must have exactly one title, but has none.',
+  });
+});
+
+test('a rule is reported once, also when two templates share it', () => {
+  const { findings } = check(sample('onc-nt-ccds-sample1-r21-v4'));
+  const keys = findings.map(({ path, rule }) => `${path} ${rule}`);
+  expect(new Set(keys).size).toBe(keys.length);
+  expect(findings.map(({ line }) => line)).toEqual(
+    findings.map(({ line }) => line).sort((a, b) => a - b),
+  );
+});
+
+describe('messages say what to do', () => {
+  const message = (text: string, rule: string) =>
+    check(text).findings.find((one) => one.rule === rule)?.message;
+  test('a required section', () => {
+    const ccd = '<templateId root="2.16.840.1.113883.10.20.22.1.2" extension="2015-08-01"/>';
+    const body = sections('').replace('<component>', `${ccd}<component>`);
+    expect(message(body, '1198-30661')).toBe(
+      'structuredBody must have exactly one Allergies and Intolerances Section (2.16.840.1.113883.10.20.22.2.6.1, 2015-08-01), but has none.',
+    );
+  });
+  test('a fixed code', () => {
+    const ccd = '<templateId root="2.16.840.1.113883.10.20.22.1.2" extension="2015-08-01"/>';
+    expect(message(record(`${ccd}<code code="1"/>`), '1198-17181')).toBe(
+      'ClinicalDocument must have a code with code="34133-9".',
+    );
+  });
+  test('an element deeper down', () => {
+    const target = '<recordTarget><patientRole/></recordTarget>';
+    expect(message(record(HEADER + target), '1198-5280')).toBe(
+      'recordTarget/patientRole must have at least one telecom, but has none.',
+    );
+  });
+  test('every message of the official samples is one plain sentence', () => {
+    for (const { message: text } of check(sample('onc-nt-ccds-sample1-r21-v4')).findings) {
+      expect(text).toMatch(/^[A-Za-z][^\n]*\.$/u);
+      expect(text).not.toMatch(/undefined|\bnull\b|\[object/u);
+    }
+  });
+});
+
+test('an element of another namespace does not count', () => {
+  const other = record(`${HEADER}<x:title xmlns:x="urn:other">x</x:title>`);
+  expect(check(other).findings.map(({ rule }) => rule)).toContain('1198-5254');
+});

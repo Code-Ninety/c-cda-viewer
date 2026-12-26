@@ -1,0 +1,210 @@
+import * as fc from 'fast-check';
+import { describe, expect, test } from 'vitest';
+import { readNarrative } from '../src/core/narrative.ts';
+import type { Block, Inline } from '../src/core/types.ts';
+import { readXml } from '../src/core/xml.ts';
+import { count, pieces } from './support.ts';
+
+function read(inside: string) {
+  const text = readXml(`<text xmlns="urn:hl7-org:v3">${inside}</text>`);
+  return readNarrative(
+    text,
+    new Map([
+      ['f1', 1],
+      ['f2', 2],
+    ]),
+  );
+}
+const plain = (text: string): Inline => ({ kind: 'text', text, styles: [], revised: null });
+const paragraph = (...content: Inline[]): Block => ({ kind: 'paragraph', caption: [], content });
+
+describe('blocks', () => {
+  test('text without a paragraph becomes one, blank text becomes nothing', () => {
+    expect(read('Dark stools.').content).toEqual([paragraph(plain('Dark stools.'))]);
+    expect(read(' \n\t ').content).toEqual([]);
+    expect(read('one<paragraph>two</paragraph>three').content).toEqual([
+      paragraph(plain('one')),
+      paragraph(plain('two')),
+      paragraph(plain('three')),
+    ]);
+  });
+
+  test('blanks are folded, but not lost between words', () => {
+    expect(pieces(read('a\n\t b <content>c</content> d').content)).toEqual(['a b c d']);
+    expect(read('a\n\t b').content).toEqual([paragraph(plain('a b'))]);
+  });
+
+  test('styles add up; styles we do not know are ignored', () => {
+    const { content, notices } = read(
+      '<content styleCode="Bold Italics">a<content styleCode="Underline Bold xMyStyle">b</content></content>',
+    );
+    expect(content).toEqual([
+      paragraph(
+        { kind: 'text', text: 'a', styles: ['bold', 'italics'], revised: null },
+        { kind: 'text', text: 'b', styles: ['bold', 'italics', 'underline'], revised: null },
+      ),
+    ]);
+    expect(notices).toEqual([]);
+  });
+
+  test('sub, sup and revised text', () => {
+    expect(read('H<sub>2</sub>O<sup>+</sup>').content).toEqual([
+      paragraph(
+        plain('H'),
+        { kind: 'text', text: '2', styles: ['sub'], revised: null },
+        plain('O'),
+        { kind: 'text', text: '+', styles: ['sup'], revised: null },
+      ),
+    ]);
+    expect(read('<content revised="delete">old</content>').content).toEqual([
+      paragraph({ kind: 'text', text: 'old', styles: [], revised: 'delete' }),
+    ]);
+  });
+
+  test('lists, ordered or not, inside each other and with captions', () => {
+    const { content } = read(
+      '<list listType="ordered"><caption>Plan</caption><item>a<list><item>b</item></list></item></list>',
+    );
+    expect(content).toEqual([
+      {
+        kind: 'list',
+        ordered: true,
+        caption: [plain('Plan')],
+        items: [
+          [
+            paragraph(plain('a')),
+            { kind: 'list', ordered: false, caption: [], items: [[paragraph(plain('b'))]] },
+          ],
+        ],
+      },
+    ]);
+  });
+
+  test('tables: head, body, foot, header cells, spans', () => {
+    const { content } = read(`<table><caption>Labs</caption>
+      <thead><tr><th colspan="2">Test</th></tr></thead>
+      <tfoot><tr><td>end</td></tr></tfoot>
+      <tbody><tr><th rowspan="2">Hb</th><td><paragraph>13.2</paragraph></td></tr></tbody></table>`);
+    const cell = (text: string, header = false, columnSpan = 1, rowSpan = 1) => ({
+      header,
+      columnSpan,
+      rowSpan,
+      content: [paragraph(plain(text))],
+    });
+    expect(content).toEqual([
+      {
+        kind: 'table',
+        caption: [plain('Labs')],
+        head: [[cell('Test', true, 2)]],
+        foot: [[cell('end')]],
+        body: [[cell('Hb', true, 1, 2), cell('13.2')]],
+      },
+    ]);
+  });
+
+  test.each(['0', '-1', 'x', '1e9', '99999999999999999999'])(
+    'a span of %s is 1 or at most 1000',
+    (span) => {
+      const [table] = read(`<table><tr><td colspan="${span}">a</td></tr></table>`).content;
+      const width = table?.kind === 'table' ? (table.body[0]?.[0]?.columnSpan ?? 0) : 0;
+      expect(width).toBeGreaterThanOrEqual(1);
+      expect(width).toBeLessThanOrEqual(1000);
+    },
+  );
+
+  test('line breaks and footnotes', () => {
+    expect(read('a<br/>b').content).toEqual([paragraph(plain('a'), { kind: 'break' }, plain('b'))]);
+    const { content } = read('x<footnoteRef IDREF="f2"/><footnote ID="f1">note</footnote>');
+    expect(content).toEqual([
+      paragraph(plain('x'), { kind: 'footnoteRef', number: 2 }),
+      { kind: 'footnote', number: 1, content: [paragraph(plain('note'))] },
+    ]);
+    expect(read('<footnoteRef IDREF="gone"/>').notices).toMatchObject([
+      { kind: 'brokenReference' },
+    ]);
+  });
+});
+
+describe('what is not shown is said', () => {
+  test('a link is text; its address is named and never followed', () => {
+    const { content, notices } = read('<linkHtml href="https://example.com/a">our site</linkHtml>');
+    expect(content).toEqual([paragraph(plain('our site'))]);
+    expect(notices).toEqual([
+      {
+        kind: 'notShown',
+        line: 1,
+        column: 30,
+        message: 'A link is shown as text only. It leads to: https://example.com/a',
+      },
+    ]);
+    expect(read('<linkHtml href="#part2">see there</linkHtml>').notices).toEqual([]);
+  });
+  test('a picture', () => {
+    const { content, notices } = read(
+      '<renderMultiMedia referencedObject="MM1"><caption>Left hand</caption></renderMultiMedia>',
+    );
+    expect(pieces(content)).toEqual(['Left hand']);
+    expect(notices).toMatchObject([{ kind: 'notShown', message: 'A picture is not shown.' }]);
+  });
+  test('an element that does not belong here: its words stay, script text too', () => {
+    const { content, notices } = read(
+      'a<script>alert(1)</script><p>b</p><img src="https://example.com/x.png" onerror="x()"/>',
+    );
+    expect(pieces(content).join(' ')).toContain('alert(1)');
+    expect(JSON.stringify(content)).not.toMatch(/onerror|example\.com/u);
+    expect(notices.map(({ kind, message }) => `${kind}: ${message}`)).toEqual([
+      'notShown: "script" does not belong in the text of a section. Only its words are shown.',
+      'notShown: "p" does not belong in the text of a section. Only its words are shown.',
+      'notShown: "img" does not belong in the text of a section. Only its words are shown.',
+    ]);
+  });
+  test('text outside the cells of a table and outside the items of a list', () => {
+    const { content, notices } = read('<table>lost<tr>too<td>a</td></tr></table>');
+    expect(pieces(content)).toEqual(['a']);
+    expect(notices).toHaveLength(2);
+    expect(notices[0]).toMatchObject({
+      kind: 'notShown',
+      message: 'Text outside the cells of a table is not shown: "lost"',
+    });
+    expect(read('<list>lost<item>a</item></list>').notices[0]?.message).toBe(
+      'Text outside the items of a list is not shown: "lost"',
+    );
+  });
+});
+
+test('no word is lost, whatever stands inside what', () => {
+  const names = [
+    'content',
+    'paragraph',
+    'list',
+    'item',
+    'table',
+    'tbody',
+    'tr',
+    'td',
+    'caption',
+    'br',
+    'sub',
+    'foo',
+  ];
+  const { tree } = fc.letrec<{ tree: string }>((tie) => ({
+    tree: fc.oneof(
+      { maxDepth: 5 },
+      fc.nat({ max: 99 }).map((n) => ` w${n} `),
+      fc
+        .tuple(fc.constantFrom(...names), fc.array(tie('tree'), { maxLength: 4 }))
+        .map(([name, inside]) => `<${name}>${inside.join('')}</${name}>`),
+    ),
+  }));
+  const words = (text: string) => (text.match(/w\d+/gu) ?? []).sort();
+  fc.assert(
+    fc.property(fc.array(tree, { maxLength: 5 }), (parts) => {
+      const { content, notices } = read(parts.join(''));
+      const shown = pieces(content).join(' ');
+      const said = notices.map(({ message }) => message).join(' ');
+      expect(words(`${shown} ${said}`)).toEqual(words(parts.join('')));
+      expect(count(content).cells).toBeGreaterThanOrEqual(0);
+    }),
+    { numRuns: 500 },
+  );
+});

@@ -1,0 +1,293 @@
+import * as fc from 'fast-check';
+import { describe, expect, test } from 'vitest';
+import type { ReadProblem, XmlElement } from '../src/core/types.ts';
+import { LIMITS, ReadError, readXml } from '../src/core/xml.ts';
+import { elements, textOf } from './support.ts';
+
+/** What was wrong and where, as `code line:column`. */
+function problem(input: string | Uint8Array, limits = LIMITS): string {
+  try {
+    readXml(input, limits);
+  } catch (error) {
+    if (error instanceof ReadError) return `${error.code} ${error.line}:${error.column}`;
+    throw error;
+  }
+  return 'read';
+}
+const bytes = (text: string) => new TextEncoder().encode(text);
+
+describe('what is read', () => {
+  test('elements, attributes, text and their places', () => {
+    const root = readXml('<a xmlns="urn:x"\n  id="1">one<b/>two</a>');
+    expect(root).toMatchObject({ name: 'a', namespace: 'urn:x', line: 1, column: 1 });
+    expect([...root.attributes]).toEqual([['id', '1']]);
+    expect(root.children[0]).toBe('one');
+    expect(root.children[1]).toMatchObject({ name: 'b', namespace: 'urn:x', line: 2, column: 13 });
+    expect(root.children[2]).toBe('two');
+  });
+
+  test('prefixes, also redefined inside, and attributes with a prefix', () => {
+    const root = readXml('<p:a xmlns:p="urn:1" p:x="1" x="2"><p:b xmlns:p="urn:2"/><p:c/></p:a>');
+    expect(elements(root).map(({ name, namespace }) => `${namespace} ${name}`)).toEqual([
+      'urn:1 a',
+      'urn:2 b',
+      'urn:1 c',
+    ]);
+    expect([...root.attributes]).toEqual([
+      ['{urn:1}x', '1'],
+      ['x', '2'],
+    ]);
+  });
+
+  test('the five named entities and numbered characters', () => {
+    expect(textOf(readXml('<a>&lt;&gt;&amp;&quot;&apos;&#65;&#x1F600;</a>'))).toBe('<>&"\'A😀');
+    expect(readXml('<a b="&#10;&lt;"/>').attributes.get('b')).toBe('\n<');
+  });
+
+  test('CDATA is text, comments and processing instructions are nothing', () => {
+    const root = readXml(
+      '<?xml-stylesheet href="x"?><a>1<![CDATA[<b>&amp;]]><!-- 2 --><?x y?>3</a>',
+    );
+    expect(root.children.join('')).toBe('1<b>&amp;3');
+  });
+
+  test('line ends become one newline, blanks in attributes become spaces', () => {
+    const root = readXml('<a b="1\r\n2\t3">x\r\ny\rz</a>');
+    expect(textOf(root)).toBe('x\ny\nz');
+    expect(root.attributes.get('b')).toBe('1 2 3');
+  });
+
+  test('names that mean something to JavaScript are only names', () => {
+    const root = readXml('<__proto__ constructor="1" __proto__="2"><toString/></__proto__>');
+    expect(root.name).toBe('__proto__');
+    expect(root.attributes.get('__proto__')).toBe('2');
+    expect(({} as Record<string, unknown>)['constructor']).toBe(Object);
+  });
+});
+
+describe('encodings', () => {
+  test('UTF-8 with and without a mark, UTF-16 with a mark', () => {
+    expect(textOf(readXml(bytes('\uFEFF<a>ä</a>')))).toBe('ä');
+    expect(textOf(readXml(Buffer.from('\uFEFF<a>ä</a>', 'utf16le')))).toBe('ä');
+    expect(textOf(readXml(Buffer.from('\uFEFF<a>ä</a>', 'utf16le').swap16()))).toBe('ä');
+  });
+  test('ISO-8859-1, windows-1252 and US-ASCII when the file says so', () => {
+    for (const name of ['ISO-8859-1', 'windows-1252']) {
+      const file = Buffer.from(`<?xml version="1.0" encoding="${name}"?><a>é</a>`, 'latin1');
+      expect(textOf(readXml(file))).toBe('é');
+    }
+    expect(textOf(readXml(bytes('<?xml version="1.0" encoding="US-ASCII"?><a>e</a>')))).toBe('e');
+  });
+  test.each([
+    ['bytes that are not UTF-8', Buffer.from('<a>é</a>', 'latin1')],
+    ['an encoding that is not supported', bytes('<?xml version="1.0" encoding="EBCDIC-US"?><a/>')],
+    ['UTF-16 without a mark', Buffer.from('<a/>', 'utf16le')],
+    ['UTF-8 that says UTF-16', bytes('<?xml version="1.0" encoding="UTF-16"?><a/>')],
+  ])('refuses %s', (_, file) => {
+    expect(problem(file)).toMatch(/^encoding /u);
+  });
+  test('a string has been decoded already: what it says about its encoding is not used', () => {
+    expect(textOf(readXml('<?xml version="1.0" encoding="UTF-16"?><a>ä</a>'))).toBe('ä');
+  });
+});
+
+describe('what is refused, and where', () => {
+  test.each<[string, string, ReadProblem, string]>([
+    ['nothing', '', 'syntax', '1:1'],
+    ['text only', 'hello', 'syntax', '1:1'],
+    ['a document type', '<?xml version="1.0"?>\n<!DOCTYPE a><a/>', 'doctype', '2:1'],
+    [
+      'an external entity',
+      '<!DOCTYPE a [<!ENTITY x SYSTEM "file:///etc/passwd">]><a>&x;</a>',
+      'doctype',
+      '1:1',
+    ],
+    ['an unknown entity', '<a>\n &nbsp;</a>', 'entity', '2:2'],
+    ['a bare ampersand', '<a>1 & 2</a>', 'syntax', '1:6'],
+    ['tags that cross', '<a>\n<b></a></b>', 'syntax', '2:4'],
+    ['a tag left open', '<a><b></b>', 'syntax', '1:11'],
+    ['two roots', '<a/><b/>', 'syntax', '1:5'],
+    ['text after the root', '<a/>x', 'syntax', '1:5'],
+    ['the same attribute twice', '<a b="1" b="2"/>', 'syntax', '1:10'],
+    [
+      'the same attribute twice by namespace',
+      '<a xmlns:p="u" xmlns:q="u" p:b="1" q:b="2"/>',
+      'namespace',
+      '1:36',
+    ],
+    ['a prefix nobody declared', '<a><p:b/></a>', 'namespace', '1:4'],
+    ['no quotes', '<a b=1/>', 'syntax', '1:6'],
+    ['< in an attribute', '<a b="<"/>', 'syntax', '1:7'],
+    [']]> in text', '<a>]]></a>', 'syntax', '1:4'],
+    ['-- in a comment', '<a><!-- -- --></a>', 'syntax', '1:9'],
+    ['a control character', '<a>\u0001</a>', 'syntax', '1:4'],
+    ['a numbered control character', '<a>&#0;</a>', 'syntax', '1:4'],
+    ['a declaration that is not at the start', ' <?xml version="1.0"?><a/>', 'syntax', '1:2'],
+    ['XML 1.1', '<?xml version="1.1"?><a/>', 'version', '1:1'],
+  ])('%s', (_, input, code, place) => {
+    expect(problem(input)).toBe(`${code} ${place}`);
+  });
+
+  test('the message is one sentence and never repeats the file', () => {
+    try {
+      readXml('<a>&secret-name-from-the-file;</a>');
+      expect.unreachable();
+    } catch (error) {
+      expect(error).toBeInstanceOf(ReadError);
+      expect((error as Error).message).toMatch(/^[A-Z][^\n]*\.$/u);
+      expect((error as Error).message).not.toContain('secret');
+    }
+  });
+});
+
+describe('limits', () => {
+  test('each one holds exactly', () => {
+    const small = { size: 100, depth: 3, elements: 4, attributes: 2 };
+    expect(problem('<a><b><c/></b><d/></a>', small)).toBe('read');
+    expect(problem('<a><b><c><d/></c></b></a>', small)).toBe('limit 1:10');
+    expect(problem('<a><b/><c/><d/><e/></a>', small)).toBe('limit 1:16');
+    expect(problem('<a x="1" y="2"/>', small)).toBe('read');
+    expect(problem('<a x="1" y="2" z="3"/>', small)).toMatch(/^limit 1:/u);
+    expect(problem(`<a>${'x'.repeat(93)}</a>`, small)).toBe('read');
+    expect(problem(`<a>${'x'.repeat(94)}</a>`, small)).toBe('limit 1:1');
+    expect(problem(bytes(`<a>${'x'.repeat(94)}</a>`), small)).toBe('limit 1:1');
+  });
+
+  test('a million open tags do not break the stack', () => {
+    expect(problem('<a>'.repeat(1_000_000))).toMatch(/^limit /u);
+  });
+
+  // Each one is slow in readers that look back or build strings piece by piece.
+  test.each([
+    ['text', (n: number) => `<a>${'x '.repeat(n)}</a>`],
+    ['references', (n: number) => `<a>${'&#65;'.repeat(n / 4)}</a>`],
+    ['an open comment', (n: number) => `<a><!--${'- '.repeat(n)}`],
+    ['an open CDATA', (n: number) => `<a><![CDATA[${']'.repeat(n)}`],
+    ['an open attribute', (n: number) => `<a b="${' '.repeat(n)}`],
+    ['blanks in a tag', (n: number) => `<a${' '.repeat(n)}`],
+    ['brackets', (n: number) => `<a>${']]'.repeat(n)}</a>`],
+    ['small elements', (n: number) => `<a>${'<b/>'.repeat(n / 8)}</a>`],
+    [
+      'prefixes',
+      (n: number) =>
+        `<a ${Array.from({ length: 90 }, (_, i) => `xmlns:p${i}="u${i}"`).join(' ')}>${'<p89:b/>'.repeat(n / 20)}</a>`,
+    ],
+  ])('time grows evenly: %s', (_, make) => {
+    const time = (n: number) => {
+      const text = make(n);
+      let best = Number.POSITIVE_INFINITY;
+      for (let round = 0; round < 3; round += 1) {
+        const start = performance.now();
+        problem(text);
+        best = Math.min(best, performance.now() - start);
+      }
+      return best;
+    };
+    time(20_000);
+    const [one, eight] = [time(200_000), time(1_600_000)];
+    expect(eight).toBeLessThan(Math.max(one, 4) * 24);
+  });
+});
+
+describe('any input', () => {
+  const nasty = fc.array(
+    fc.constantFrom(
+      '<',
+      '>',
+      '/',
+      '&',
+      ';',
+      '#',
+      'x',
+      '"',
+      "'",
+      '=',
+      '!',
+      '?',
+      '-',
+      '--',
+      '[',
+      ']',
+      ']]>',
+      '<a',
+      '</a>',
+      '<!--',
+      '-->',
+      '<![CDATA[',
+      '<?',
+      '?>',
+      '<!DOCTYPE',
+      'xmlns',
+      'xmlns:',
+      ':',
+      ' ',
+      '\n',
+      '\r',
+      '\0',
+      '&lt;',
+      '&#x',
+      '<ClinicalDocument xmlns="urn:hl7-org:v3">',
+      '😀',
+      '\uD800',
+      '\uFFFE',
+    ),
+    { maxLength: 40 },
+  );
+  test('is read or refused with a ReadError, nothing else', () => {
+    const only = (input: string | Uint8Array) => {
+      try {
+        readXml(input);
+      } catch (error) {
+        expect(error).toBeInstanceOf(ReadError);
+      }
+    };
+    fc.assert(
+      fc.property(nasty, (parts) => only(parts.join(''))),
+      { numRuns: 3000 },
+    );
+    fc.assert(fc.property(fc.uint8Array({ maxLength: 60 }), only), { numRuns: 1000 });
+  });
+
+  test('a tree that is written down is read back the same', () => {
+    const name = fc.stringMatching(/^[A-Za-z_][\w.-]{0,6}$/u).filter((n) => !/^xml/iu.test(n));
+    const text = fc
+      .string({ unit: 'grapheme', minLength: 1, maxLength: 12 })
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: XML does not allow them.
+      .filter((t) => !/[\u0000-\u001F\uFFFE\uFFFF]|\p{Cs}/u.test(t));
+    type Tree = { name: string; attributes: [string, string][]; children: (Tree | string)[] };
+    const { tree } = fc.letrec<{ tree: Tree }>((tie) => ({
+      tree: fc.record({
+        name,
+        attributes: fc.uniqueArray(fc.tuple(name, text), { maxLength: 3, selector: ([n]) => n }),
+        children: fc.array(fc.oneof({ maxDepth: 3 }, text, tie('tree')), { maxLength: 4 }),
+      }),
+    }));
+    const escaped = (t: string) =>
+      t
+        .replace(/&/gu, '&amp;')
+        .replace(/</gu, '&lt;')
+        .replace(/>/gu, '&gt;')
+        .replace(/"/gu, '&#34;');
+    const write = (t: Tree | string): string => {
+      if (typeof t === 'string') return escaped(t);
+      const attributes = t.attributes.map(([n, v]) => ` ${n}="${escaped(v)}"`).join('');
+      return `<${t.name}${attributes}>${t.children.map(write).join('')}</${t.name}>`;
+    };
+    const shape = (t: Tree | XmlElement): unknown => [
+      t.name,
+      [...t.attributes],
+      t.children.reduce<unknown[]>((all, child) => {
+        if (typeof child !== 'string') all.push(shape(child));
+        else if (typeof all.at(-1) === 'string') all.push(`${all.pop()}${child}`);
+        else all.push(child);
+        return all;
+      }, []),
+    ];
+    fc.assert(
+      fc.property(tree, (one) => {
+        expect(shape(readXml(write(one)))).toEqual(shape(one));
+      }),
+      { numRuns: 500 },
+    );
+  });
+});
