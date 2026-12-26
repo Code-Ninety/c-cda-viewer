@@ -22,9 +22,7 @@ export function at(parent: XmlElement, ...path: string[]): XmlElement[] {
 }
 
 export function textContent(element: XmlElement): string {
-  return element.children
-    .map((one) => (typeof one === 'string' ? one : textContent(one)))
-    .join('');
+  return element.children.map((one) => (typeof one === 'string' ? one : textContent(one))).join('');
 }
 
 const BLANKS = /[ \t\r\n\u00a0]+/g;
@@ -145,9 +143,7 @@ export function addressText(element: XmlElement): string {
       .map((one) => fold(textContent(one)))
       .join(' ');
   const region = fold(`${part('state')} ${part('postalCode')}`);
-  return [...street, part('city'), region, part('country')]
-    .filter((one) => one !== '')
-    .join(', ');
+  return [...street, part('city'), region, part('country')].filter((one) => one !== '').join(', ');
 }
 
 const SCHEME = /^(tel|mailto|fax):\s*/;
