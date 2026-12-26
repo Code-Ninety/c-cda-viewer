@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ClinicalDocument xmlns="urn:hl7-org:v3" xmlns:sdtc="urn:hl7-org:sdtc" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><component><structuredBody><component><section>
+  <templateId root="2.16.840.1.113883.10.20.22.2.12"/>
+  <code code="29299-5" 
+          codeSystem="2.16.840.1.113883.6.1" 
+          codeSystemName="LOINC" 
+          displayName="REASON FOR VISIT"/>
+  <title>REASON FOR VISIT</title>
+  <text>
+    <paragraph>Dark stools.</paragraph>
+  </text>
+</section>
+</component></structuredBody></component></ClinicalDocument>

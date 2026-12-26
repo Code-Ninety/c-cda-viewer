@@ -1,0 +1,6 @@
+{
+  "hl7-examples": { "repository": "HL7/C-CDA-Examples", "commit": "ad5007abd912a45bbd04ce96e871c70954c2b2c2" },
+  "onc-samples": { "repository": "onc-healthit/2015-certification-ccda-testdata", "commit": "4ac99c52ac99c998055c72c3120c52b10a29ebe7" },
+  "stylesheet": { "repository": "HL7/CDA-core-xsl", "commit": "22977c4c788cccfca2de542436180e77b7c3f56d" },
+  "schematron": { "repository": "HL7/CDA-ccda-2.1", "commit": "6d3ed96160b45a111895da4df5510c7fad9de01f" }
+}
