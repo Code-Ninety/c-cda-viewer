@@ -2,12 +2,14 @@
 import { footnoteKey, readNarrative } from './narrative.ts';
 import type { Block, Notice, Section, XmlElement } from './types.ts';
 import {
+  absent,
   at,
   child,
   children,
   elementsOf,
   fold,
   HL7,
+  leftOver,
   notice,
   nullFlavorText,
   quoted,
@@ -92,9 +94,9 @@ function onlyCoded(entries: number): string {
 function readSection(element: XmlElement, index: Index): Section {
   const heading = child(element, 'title');
   const title = heading === undefined ? '' : fold(textContent(heading));
-  const text = child(element, 'text');
-  const narrative = text && readNarrative(text, index.footnotes);
-  const content = narrative?.content ?? [];
+  const texts = children(element, 'text');
+  const narratives = texts.map((text) => readNarrative(text, index.footnotes));
+  const content = narratives.flatMap((one) => one.content);
   const entries = children(element, 'entry');
   const reason = element.attributes.get('nullFlavor');
   const notices: Notice[] = [];
@@ -103,12 +105,21 @@ function readSection(element: XmlElement, index: Index): Section {
   };
   if (reason !== undefined) say('noInformation', `This section: ${nullFlavorText(reason)}.`);
   else {
-    if (title === '') say('missing', 'This section has no title.');
-    if (!hasWords(content)) say('missing', 'This section has no text.');
+    if (title === '') {
+      absent(notices, heading, element, 'Title of this section', 'This section has no title.');
+    }
+    if (!hasWords(content)) {
+      absent(notices, texts[0], element, 'Text of this section', 'This section has no text.');
+    }
   }
   if (!hasWords(content) && entries.length > 0) say('onlyCoded', onlyCoded(entries.length));
-  for (const one of narrative?.notices ?? []) notices.push(one);
+  for (const one of narratives.flatMap((narrative) => narrative.notices)) notices.push(one);
   for (const one of referenceNotices(entries, index.ids)) notices.push(one);
+  leftOver(notices, element, 'here', {
+    once: ['title', 'code'],
+    all: ['text', 'entry', 'component'],
+  });
+  const inner = readSections(element, index, notices);
   return {
     line: element.line,
     column: element.column,
@@ -117,12 +128,15 @@ function readSection(element: XmlElement, index: Index): Section {
     templates: templatesOf(element),
     content,
     entries: entries.length,
-    sections: readSections(element, index),
+    sections: inner,
     notices,
   };
 }
 
-/** The sections directly below a body or a section. */
-export function readSections(parent: XmlElement, index: Index): Section[] {
+/** The sections directly below a body or a section. What stands between them is told in `notices`. */
+export function readSections(parent: XmlElement, index: Index, notices: Notice[]): Section[] {
+  for (const one of children(parent, 'component')) {
+    leftOver(notices, one, 'a component', { all: ['section'] });
+  }
   return at(parent, 'component', 'section').map((one) => readSection(one, index));
 }

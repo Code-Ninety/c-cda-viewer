@@ -29,7 +29,7 @@ type Rule =
 type Counting = Extract<Rule, { kind: 'count' | 'entries' }>;
 type Comparing = Extract<Rule, { kind: 'compare' }>;
 
-interface Set_ {
+interface RuleSet {
   of: string;
   template: string;
   extension: string;
@@ -41,7 +41,7 @@ const VOWEL = /^[AEIOUaeiou]/u;
 const RULES = new Map(Object.entries(data.rules) as [string, Rule][]);
 const NAMES = new Map(Object.entries(data.names));
 const TEMPLATES = new Map(
-  (data.templates as Set_[]).map((one) => [keyOf(one.of, one.template, one.extension), one]),
+  (data.templates as RuleSet[]).map((one) => [keyOf(one.of, one.template, one.extension), one]),
 );
 
 function keyOf(of: string, root: string, extension: string): string {
@@ -222,6 +222,7 @@ function* elements(root: XmlElement): Generator<[XmlElement, () => string]> {
     yield next;
     const [element, path] = next;
     const inner = elementsOf(element);
+    if (inner.length === 0) continue;
     const total = new Map<string, number>();
     const positions = inner.map((one) => {
       const name = `{${one.namespace}}${one.name}`;
@@ -240,10 +241,10 @@ function* elements(root: XmlElement): Generator<[XmlElement, () => string]> {
 }
 
 /** The sets of rules an element asks for by its templateIds, each once. */
-function setsOf(element: XmlElement): Set_[] {
+function setsOf(element: XmlElement): RuleSet[] {
   if (element.namespace !== HL7) return [];
   if (element.name !== 'section' && element.name !== 'ClinicalDocument') return [];
-  const found = new Set<Set_>();
+  const found = new Set<RuleSet>();
   for (const one of elementsOf(element)) {
     if (one.name !== 'templateId' || one.namespace !== HL7) continue;
     const extension = one.attributes.get('extension');
@@ -256,7 +257,7 @@ function setsOf(element: XmlElement): Set_[] {
   return [...found];
 }
 
-function checkElement(element: XmlElement, path: string, sets: Set_[]): Finding[] {
+function checkElement(element: XmlElement, path: string, sets: RuleSet[]): Finding[] {
   const ids = new Set(sets.flatMap((set) => set.rules));
   return [...ids].flatMap((id) => {
     const rule = RULES.get(id);
@@ -266,6 +267,14 @@ function checkElement(element: XmlElement, path: string, sets: Set_[]): Finding[
     const { line, column } = element;
     return [{ rule: id, path, message: text, line, column }];
   });
+}
+
+export const ONLY_SECTIONS =
+  'The document itself names no C-CDA R2.1 template, so only sections of it were checked.';
+
+/** False when only sections were checked: the document is then of a release without rules here. */
+export function wholeChecked({ checked }: CheckReport): boolean {
+  return checked.some(({ path }) => path === '/ClinicalDocument');
 }
 
 export function checkDocument(document: ClinicalDocument): CheckReport {

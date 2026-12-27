@@ -37,7 +37,7 @@ export function footnoteKey(element: XmlElement): string {
 }
 
 function styled(context: Context, styles: Style[]): Context {
-  const added = styles.filter((style) => !context.styles.includes(style));
+  const added = [...new Set(styles)].filter((style) => !context.styles.includes(style));
   return added.length === 0 ? context : { ...context, styles: [...context.styles, ...added] };
 }
 

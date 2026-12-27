@@ -2,12 +2,12 @@
 // its own, no recursion, and time that grows evenly with length.
 import type { Limits, ReadProblem, XmlElement } from './types.ts';
 
-export const LIMITS: Limits = {
+export const LIMITS: Limits = Object.freeze({
   size: 50_000_000,
   depth: 200,
-  elements: 2_000_000,
+  elements: 1_000_000,
   attributes: 1000,
-};
+});
 
 export class ReadError extends Error {
   code: ReadProblem;
@@ -55,6 +55,8 @@ const WINDOWS_1252 =
   '\u20AC\u0081\u201A\u0192\u201E\u2026\u2020\u2021\u02C6\u2030\u0160\u2039\u0152\u008D\u017D\u008F' +
   '\u0090\u2018\u2019\u201C\u201D\u2022\u2013\u2014\u02DC\u2122\u0161\u203A\u0153\u009D\u017E\u0178';
 const CHUNK = 8192;
+/** Shared, because most elements have none and a map for each takes most of the memory. */
+const NO_ATTRIBUTES: ReadonlyMap<string, string> = new Map();
 
 // --- bytes to text -----------------------------------------------------------------------------
 
@@ -406,7 +408,8 @@ class Reader {
     return { rest, declared };
   }
 
-  attributes(written: Written[]): Map<string, string> {
+  attributes(written: Written[]): ReadonlyMap<string, string> {
+    if (written.length === 0) return NO_ATTRIBUTES;
     const all = new Map<string, string>();
     for (const { name, value, at } of written) {
       const [prefix, local] = this.qualified(name, at);
@@ -508,6 +511,13 @@ class Reader {
   }
 }
 
-export function readXml(input: string | Uint8Array, limits: Limits = LIMITS): XmlElement {
-  return new Reader(textOfInput(input, limits), limits).document();
+/** A limit that is not named keeps its default. */
+export function readXml(input: string | Uint8Array, limits: Partial<Limits> = {}): XmlElement {
+  const all: Limits = {
+    size: limits.size ?? LIMITS.size,
+    depth: limits.depth ?? LIMITS.depth,
+    elements: limits.elements ?? LIMITS.elements,
+    attributes: limits.attributes ?? LIMITS.attributes,
+  };
+  return new Reader(textOfInput(input, all), all).document();
 }

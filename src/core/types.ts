@@ -16,12 +16,12 @@ export interface XmlElement extends Place {
 
 export interface Limits {
   /** Size of the input in bytes, or in UTF-16 units when it is a string. */
-  size: number;
-  /** Elements inside one another. */
-  depth: number;
-  elements: number;
+  readonly size: number;
+  /** Elements inside one another. The record is walked level by level, so thousands exhaust the stack. */
+  readonly depth: number;
+  readonly elements: number;
   /** Attributes of one element. */
-  attributes: number;
+  readonly attributes: number;
 }
 
 export type ReadProblem =

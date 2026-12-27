@@ -49,8 +49,11 @@ export function quoted(value: string): string {
   return `"${short}"`;
 }
 
+const LINE_BREAKS = /[\t\n]/g;
+
+/** One line, whatever the file puts into it. */
 export function notice(kind: NoticeKind, message: string, { line, column }: Place): Notice {
-  return { kind, message: clean(message), line, column };
+  return { kind, message: clean(message).replace(LINE_BREAKS, ' '), line, column };
 }
 
 const MONTHS = [
@@ -123,6 +126,47 @@ export function nullFlavorText(code: string): string {
   return `${REASONS.get(code) ?? 'reason not known'} (${code})`;
 }
 
+/** Says why something is not there: the reason the file gives, or that it is missing. */
+export function absent(
+  notices: Notice[],
+  element: XmlElement | undefined,
+  place: XmlElement,
+  label: string,
+  missing: string,
+): void {
+  const reason = element?.attributes.get('nullFlavor');
+  if (reason === undefined) notices.push(notice('missing', missing, element ?? place));
+  else {
+    const message = `${label}: ${nullFlavorText(reason)}.`;
+    notices.push(notice('noInformation', message, element ?? place));
+  }
+}
+
+/** Children that only say how the file is built. */
+const TECHNICAL = ['realmCode', 'typeId', 'templateId', 'id'];
+
+/** Names the children that no view shows. Of those in `once`, only the first is shown. */
+export function leftOver(
+  notices: Notice[],
+  element: XmlElement,
+  where: string,
+  { once = [], all = [] }: { once?: readonly string[]; all?: readonly string[] },
+): void {
+  const known = [...TECHNICAL, ...all];
+  const waited = new Set(once);
+  const isShown = ({ name, namespace }: XmlElement) =>
+    namespace === HL7 && (known.includes(name) || waited.delete(name));
+  const counts = new Map<string, number>();
+  for (const one of element.children) {
+    if (typeof one === 'string' ? fold(one) === '' : isShown(one)) continue;
+    const name = typeof one === 'string' ? 'loose text' : one.name;
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  if (counts.size === 0) return;
+  const names = [...counts].map(([name, count]) => (count === 1 ? name : `${name} (${count})`));
+  notices.push(notice('notShown', `Not shown from ${where}: ${names.join(', ')}.`, element));
+}
+
 /** The parts of a name, or its plain text, in the order of the file. */
 export function nameText(element: XmlElement): string {
   return element.children
@@ -158,11 +202,17 @@ export function telecomText(value: string): string {
 function displayed(element: XmlElement): string | null {
   const written = child(element, 'originalText');
   const original = written === undefined ? '' : fold(textContent(written));
+  const attribute = (one: XmlElement, name: string) => fold(one.attributes.get(name) ?? '');
   const translated = children(element, 'translation')
-    .map((one) => one.attributes.get('displayName'))
-    .find((name) => name);
-  const code = element.attributes.get('code');
-  return element.attributes.get('displayName') || original || translated || code || null;
+    .map((one) => attribute(one, 'displayName'))
+    .find((name) => name !== '');
+  return (
+    attribute(element, 'displayName') ||
+    original ||
+    translated ||
+    attribute(element, 'code') ||
+    null
+  );
 }
 
 export function readCode(element: XmlElement | undefined): Code | null {

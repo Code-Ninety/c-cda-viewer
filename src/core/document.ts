@@ -3,6 +3,7 @@ import { readAttached } from './attached.ts';
 import { indexOf, readSections, templatesOf } from './section.ts';
 import type {
   ClinicalDocument,
+  Code,
   Limits,
   Notice,
   Party,
@@ -11,15 +12,16 @@ import type {
   XmlElement,
 } from './types.ts';
 import {
+  absent,
   addressText,
   at,
   child,
   children,
   fold,
   HL7,
+  leftOver,
   nameText,
   notice,
-  nullFlavorText,
   quoted,
   readCode,
   telecomText,
@@ -28,25 +30,25 @@ import {
 } from './values.ts';
 import { ReadError, readXml } from './xml.ts';
 
-/** Says why something is not there: the reason the file gives, or that it is missing. */
-function absent(
-  notices: Notice[],
-  element: XmlElement | undefined,
-  place: XmlElement,
-  label: string,
-  missing: string,
-): void {
-  const reason = element?.attributes.get('nullFlavor');
-  if (reason === undefined) notices.push(notice('missing', missing, element ?? place));
-  else {
-    const message = `${label}: ${nullFlavorText(reason)}.`;
-    notices.push(notice('noInformation', message, element ?? place));
+/** The first element along a path that says why there is nothing. */
+function silent(from: XmlElement, ...path: string[]): XmlElement | undefined {
+  for (let length = 1; length <= path.length; length += 1) {
+    const found = at(from, ...path.slice(0, length)).find((one) =>
+      one.attributes.has('nullFlavor'),
+    );
+    if (found !== undefined) return found;
   }
+  return undefined;
 }
 
-function timeOf(element: XmlElement | undefined): Time | null {
+function timeOf(notices: Notice[], element: XmlElement | undefined, name: string): Time | null {
   const value = element?.attributes.get('value');
-  return value === undefined ? null : { value, text: timeText(value) ?? value };
+  if (element === undefined || value === undefined) return null;
+  const text = timeText(value);
+  if (text === null) {
+    notices.push(notice('unreadable', `${name} cannot be read: ${quoted(value)}`, element));
+  }
+  return { value, text: text ?? value };
 }
 
 function checkedTime(
@@ -55,12 +57,8 @@ function checkedTime(
   place: XmlElement,
   what: { label: string; missing: string; name: string },
 ): Time | null {
-  const time = timeOf(element);
+  const time = timeOf(notices, element, what.name);
   if (time === null) absent(notices, element, place, what.label, what.missing);
-  else if (element !== undefined && timeText(time.value) === null) {
-    const message = `${what.name} cannot be read: ${quoted(time.value)}`;
-    notices.push(notice('unreadable', message, element));
-  }
   return time;
 }
 
@@ -76,12 +74,22 @@ function identifiers(role: XmlElement): Patient['identifiers'] {
   });
 }
 
+/** A code that need not be there, but whose absence the file may explain. */
+function explained(notices: Notice[], element: XmlElement | undefined, label: string): Code | null {
+  const code = readCode(element);
+  if (code === null && element?.attributes.has('nullFlavor')) {
+    absent(notices, element, element, label, '');
+  }
+  return code;
+}
+
 function readPatient(role: XmlElement, notices: Notice[]): Patient {
   const patient = child(role, 'patient') ?? { ...role, attributes: new Map(), children: [] };
   const called = names(children(patient, 'name'));
   if (called.length === 0) {
     const missing = 'The record does not name the patient.';
-    absent(notices, child(patient, 'name'), patient, 'Patient name', missing);
+    const name = silent(role, 'patient', 'name') ?? child(patient, 'name');
+    absent(notices, name, patient, 'Patient name', missing);
   }
   const birthTime = checkedTime(notices, child(patient, 'birthTime'), patient, {
     label: 'Birth date',
@@ -93,13 +101,19 @@ function readPatient(role: XmlElement, notices: Notice[]): Patient {
   if (gender === null) {
     absent(notices, genderCode, patient, 'Gender', 'The record gives no gender.');
   }
+  const race = explained(notices, child(patient, 'raceCode'), 'Race');
+  const ethnicGroup = explained(notices, child(patient, 'ethnicGroupCode'), 'Ethnic group');
+  leftOver(notices, { ...role, children: [...role.children, ...patient.children] }, 'the patient', {
+    once: ['patient', 'administrativeGenderCode', 'birthTime', 'raceCode', 'ethnicGroupCode'],
+    all: ['addr', 'telecom', 'name', 'languageCommunication'],
+  });
   return {
     names: called,
     identifiers: identifiers(role),
     birthTime,
     gender,
-    race: readCode(child(patient, 'raceCode')),
-    ethnicGroup: readCode(child(patient, 'ethnicGroupCode')),
+    race,
+    ethnicGroup,
     languages: at(patient, 'languageCommunication', 'languageCode').flatMap(
       (one) => one.attributes.get('code') ?? [],
     ),
@@ -117,7 +131,7 @@ function firstName(elements: XmlElement[]): string | null {
   return names(elements)[0] ?? null;
 }
 
-function readAuthor(author: XmlElement): Party {
+function readAuthor(author: XmlElement, notices: Notice[]): Party {
   const assigned = child(author, 'assignedAuthor');
   const device = assigned && child(assigned, 'assignedAuthoringDevice');
   const software =
@@ -127,7 +141,7 @@ function readAuthor(author: XmlElement): Party {
       (assigned && firstName(at(assigned, 'assignedPerson', 'name'))) ??
       (software ? fold(textContent(software)) || null : null),
     organization: assigned ? firstName(at(assigned, 'representedOrganization', 'name')) : null,
-    time: timeOf(child(author, 'time')),
+    time: timeOf(notices, child(author, 'time'), 'The time of the author'),
   };
 }
 
@@ -145,19 +159,24 @@ function readHeader(root: XmlElement, notices: Notice[]): Header {
   const roles = at(root, 'recordTarget', 'patientRole');
   const patients = roles.map((role) => readPatient(role, notices));
   if (roles.length === 0) {
-    absent(notices, undefined, root, 'Patient', 'The record does not name the patient.');
+    const missing = 'The record does not name the patient.';
+    absent(notices, silent(root, 'recordTarget'), root, 'Patient', missing);
   }
-  const authors = children(root, 'author').map(readAuthor);
+  const authors = children(root, 'author').map((one) => readAuthor(one, notices));
   if (!authors.some((one) => one.person !== null || one.organization !== null)) {
-    absent(notices, undefined, root, 'Author', 'The record does not name an author.');
+    const reason = silent(root, 'author', 'assignedAuthor', 'assignedPerson', 'name');
+    absent(notices, reason, root, 'Author', 'The record does not name an author.');
   }
-  const custodian = firstName(
-    at(root, 'custodian', 'assignedCustodian', 'representedCustodianOrganization', 'name'),
-  );
+  const keeper = ['custodian', 'assignedCustodian', 'representedCustodianOrganization', 'name'];
+  const custodian = firstName(at(root, ...keeper));
   if (custodian === null) {
     const missing = 'The record does not name the organization that keeps it.';
-    absent(notices, undefined, root, 'Custodian', missing);
+    absent(notices, silent(root, ...keeper), root, 'Custodian', missing);
   }
+  leftOver(notices, root, 'the header', {
+    once: ['title', 'code', 'effectiveTime', 'confidentialityCode', 'languageCode', 'custodian'],
+    all: ['recordTarget', 'author', 'component'],
+  });
   return {
     title: title === '' ? null : title,
     type: readCode(child(root, 'code')),
@@ -175,15 +194,28 @@ function readBody(
   root: XmlElement,
   notices: Notice[],
 ): Pick<ClinicalDocument, 'sections' | 'attached'> {
-  const [structured] = at(root, 'component', 'structuredBody');
-  if (structured) return { sections: readSections(structured, indexOf(root)), attached: null };
-  const [other] = at(root, 'component', 'nonXMLBody');
-  if (other) return { sections: [], attached: readAttached(other, notices) };
-  absent(notices, child(root, 'component'), root, 'Body', 'The record has no body.');
-  return { sections: [], attached: null };
+  const structured = at(root, 'component', 'structuredBody');
+  const [file, ...more] = at(root, 'component', 'nonXMLBody');
+  if (structured.length === 0 && file === undefined) {
+    absent(notices, child(root, 'component'), root, 'Body', 'The record has no body.');
+  }
+  for (const one of more)
+    notices.push(notice('notShown', 'Another attached file is not shown.', one));
+  for (const one of children(root, 'component')) {
+    leftOver(notices, one, 'the body', { all: ['structuredBody', 'nonXMLBody'] });
+  }
+  for (const one of structured) leftOver(notices, one, 'the body', { all: ['component'] });
+  const index = indexOf(root);
+  return {
+    sections: structured.flatMap((one) => readSections(one, index, notices)),
+    attached: file === undefined ? null : readAttached(file, notices),
+  };
 }
 
-export function readDocument(input: string | Uint8Array, limits?: Limits): ClinicalDocument {
+export function readDocument(
+  input: string | Uint8Array,
+  limits?: Partial<Limits>,
+): ClinicalDocument {
   const root = readXml(input, limits);
   if (root.name !== 'ClinicalDocument' || root.namespace !== HL7) {
     const message = 'This file is not a CDA record: its root is not a ClinicalDocument of HL7.';
