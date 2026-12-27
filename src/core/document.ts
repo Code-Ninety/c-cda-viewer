@@ -22,6 +22,7 @@ import {
   leftOver,
   nameText,
   notice,
+  nullFlavorText,
   quoted,
   readCode,
   telecomText,
@@ -77,8 +78,9 @@ function identifiers(role: XmlElement): Patient['identifiers'] {
 /** A code that need not be there, but whose absence the file may explain. */
 function explained(notices: Notice[], element: XmlElement | undefined, label: string): Code | null {
   const code = readCode(element);
-  if (code === null && element?.attributes.has('nullFlavor')) {
-    absent(notices, element, element, label, '');
+  const reason = element?.attributes.get('nullFlavor');
+  if (element !== undefined && code === null && reason !== undefined) {
+    notices.push(notice('noInformation', `${label}: ${nullFlavorText(reason)}.`, element));
   }
   return code;
 }
@@ -88,8 +90,7 @@ function readPatient(role: XmlElement, notices: Notice[]): Patient {
   const called = names(children(patient, 'name'));
   if (called.length === 0) {
     const missing = 'The record does not name the patient.';
-    const name = silent(role, 'patient', 'name') ?? child(patient, 'name');
-    absent(notices, name, patient, 'Patient name', missing);
+    absent(notices, silent(role, 'patient', 'name'), patient, 'Patient name', missing);
   }
   const birthTime = checkedTime(notices, child(patient, 'birthTime'), patient, {
     label: 'Birth date',
@@ -202,9 +203,10 @@ function readBody(
   for (const one of more)
     notices.push(notice('notShown', 'Another attached file is not shown.', one));
   for (const one of children(root, 'component')) {
-    leftOver(notices, one, 'the body', { all: ['structuredBody', 'nonXMLBody'] });
+    leftOver(notices, one, 'the body', { once: [], all: ['structuredBody', 'nonXMLBody'] });
   }
-  for (const one of structured) leftOver(notices, one, 'the body', { all: ['component'] });
+  for (const one of structured)
+    leftOver(notices, one, 'the body', { once: [], all: ['component'] });
   const index = indexOf(root);
   return {
     sections: structured.flatMap((one) => readSections(one, index, notices)),

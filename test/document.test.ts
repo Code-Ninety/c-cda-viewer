@@ -9,8 +9,9 @@ const said = (document: ClinicalDocument) =>
 const header = (inside: string) => readDocument(record(inside));
 
 describe('the header of an official sample', () => {
-  const document = readDocument(sample('documents-referral-note-referral-note-e56d'));
+  const read = () => readDocument(sample('documents-referral-note-referral-note-e56d'));
   test('says what the record is', () => {
+    const document = read();
     expect(document).toMatchObject({
       title: 'Referral Note',
       type: { code: '57113-1', text: 'Referral Note' },
@@ -30,6 +31,7 @@ describe('the header of an official sample', () => {
     expect(flat(document.sections)).toHaveLength(19);
   });
   test('says whose it is', () => {
+    const document = read();
     expect(document.patients).toEqual([
       {
         names: ['Eve Betterhalf', 'Eve Everywoman'],
@@ -49,6 +51,7 @@ describe('the header of an official sample', () => {
     ]);
   });
   test('says who wrote it', () => {
+    const document = read();
     expect(document.authors[0]).toEqual({
       person: 'Patricia Patty Primary M.D.',
       organization: null,
@@ -355,4 +358,179 @@ test('the time of an author that cannot be read is said', () => {
     'unreadable: The time of the author cannot be read: "2013-01-01"',
   );
   expect(said(header(author('<time value="2013"/>'))).join()).not.toContain('author');
+});
+
+describe('when a section has text', () => {
+  const missing = (text: string) =>
+    readDocument(sections(`<title>T</title><text>${text}</text>`)).sections[0]?.notices.some(
+      ({ message }) => message === 'This section has no text.',
+    );
+  test.each([
+    'a',
+    '<br/>a',
+    '<paragraph><caption>a</caption></paragraph>',
+    '<footnote>a</footnote>',
+    '<list><caption>a</caption></list>',
+    '<list><item/><item>a</item></list>',
+    '<table><tr/><tr><td/><td>a</td></tr></table>',
+    '<table><thead><tr><th>a</th></tr></thead></table>',
+    '<table><tfoot><tr><td>a</td></tr></tfoot></table>',
+  ])('it has: %s', (text) => expect(missing(text)).toBe(false));
+  test.each([
+    '',
+    '<footnoteRef/>',
+    '<footnote/>',
+    '<list/>',
+    '<list><item/></list>',
+    '<table><tr><td/></tr></table>',
+  ])('it has none: %s', (text) => expect(missing(text)).toBe(true));
+  test('one coded entry is one', () => {
+    expect(readDocument(sections('<entry/>')).sections[0]?.notices.at(-1)?.message).toBe(
+      'This section holds 1 coded entry that no text describes.',
+    );
+  });
+});
+
+test('only references from words to the text are followed', () => {
+  const told = (entry: string) =>
+    readDocument(
+      sections(`<title>T</title><text ID="t">a</text><entry>${entry}</entry>`),
+    ).sections[0]?.notices.map(({ message }) => message);
+  const gone = ['A coded entry points to text that is not in the file: "#gone"'];
+  expect(told('<originalText><reference value="#gone"/></originalText>')).toEqual(gone);
+  expect(told('<text><reference value="#gone"/><reference value="#gone"/></text>')).toEqual(gone);
+  expect(told('<value><reference value="#gone"/></value>')).toEqual([]);
+  expect(told('<text><thumbnail value="#gone"/><reference/></text>')).toEqual([]);
+  expect(told('<text><reference value="#undefined"/></text>')).toHaveLength(1);
+});
+
+test('templates of the document and of a section, with what they leave out', () => {
+  const one = '<templateId root="1.2" extension="x"/><templateId/>';
+  const document = readDocument(sections(one));
+  const expected = [
+    { root: '1.2', extension: 'x' },
+    { root: '', extension: '' },
+  ];
+  expect(document.sections[0]?.templates).toEqual(expected);
+  expect(header(one).templates).toEqual(expected);
+});
+
+test('only footnotes of HL7 are counted', () => {
+  const other = '<footnote xmlns="urn:other">x</footnote>';
+  const [one] = readDocument(sections(`<text>${other}<footnote>a</footnote></text>`)).sections;
+  expect(one?.content.at(-1)).toMatchObject({ kind: 'footnote', number: 1 });
+});
+
+describe('what is said about an attached file', () => {
+  const told = (text: string) => {
+    const { attached, notices } = header(`<component><nonXMLBody>${text}</nonXMLBody></component>`);
+    return [attached?.bytes, notices.at(-1)?.kind, notices.at(-1)?.message];
+  };
+  test.each([
+    [
+      '<text mediaType="application/pdf"><reference value="a.pdf"/></text>',
+      [null, 'notShown', 'The record is a file elsewhere that is not opened: "a.pdf"'],
+    ],
+    [
+      '<text mediaType="application/pdf"/>',
+      [
+        null,
+        'notShown',
+        'The record is an attached file that is not shown here (application/pdf, no content).',
+      ],
+    ],
+    [
+      '<text/>',
+      [
+        null,
+        'notShown',
+        'The record is an attached file that is not shown here (no media type, no content).',
+      ],
+    ],
+    [
+      '<text representation="B64">*</text>',
+      [null, 'unreadable', 'The attached file cannot be decoded.'],
+    ],
+    [
+      '<text representation="B64">/w==</text>',
+      [1, 'unreadable', 'The attached text is not UTF-8 and cannot be read.'],
+    ],
+    [
+      '<text representation="B64" mediaType="image/png">/w==</text>',
+      [
+        1,
+        'notShown',
+        'The record is an attached file that is not shown here (image/png, 1 bytes).',
+      ],
+    ],
+  ])('%s', (text, expected) => expect(told(text)).toEqual(expected));
+  test('a reference wins over content beside it', () => {
+    expect(told('<text>words<reference value="a"/></text>')[0]).toBeNull();
+  });
+});
+
+describe('reasons and people in the header', () => {
+  const patient = (inside: string) =>
+    header(`<recordTarget><patientRole><patient>${inside}</patient></patientRole></recordTarget>`);
+  test('every label', () => {
+    expect(
+      said(
+        header(
+          '<title nullFlavor="NI"/><effectiveTime nullFlavor="NI"/><component nullFlavor="NI"/>',
+        ),
+      ).filter((one) => one.startsWith('noInformation')),
+    ).toEqual([
+      'noInformation: Title: no information (NI).',
+      'noInformation: Date: no information (NI).',
+      'noInformation: Body: no information (NI).',
+    ]);
+    expect(said(patient('<birthTime value="x"/>'))).toContain(
+      'unreadable: The birth date cannot be read: "x"',
+    );
+  });
+  test('the reason of the patient stands for the name', () => {
+    const document = header(
+      '<recordTarget><patientRole><patient nullFlavor="MSK"/></patientRole></recordTarget>',
+    );
+    expect(said(document)).toContain(
+      'noInformation: Patient name: hidden for privacy or security (MSK).',
+    );
+  });
+  test('a code with words and a reason gives the words', () => {
+    const { patients, notices } = patient('<raceCode nullFlavor="OTH" displayName="Sami"/>');
+    expect(patients[0]?.race?.text).toBe('Sami');
+    expect(notices.some(({ message }) => message.startsWith('Race'))).toBe(false);
+  });
+  test('organizations, devices and empty addresses', () => {
+    const document =
+      header(`<recordTarget><patientRole><addr/><addr><city>Oslo</city></addr></patientRole></recordTarget>
+      <author><assignedAuthor><assignedAuthoringDevice><manufacturerModelName>M1</manufacturerModelName></assignedAuthoringDevice></assignedAuthor></author>
+      <author><assignedAuthor><representedOrganization><name>Clinic</name></representedOrganization></assignedAuthor></author>`);
+    expect(document.patients[0]?.addresses).toEqual(['Oslo']);
+    expect(document.authors.map(({ person, organization }) => [person, organization])).toEqual([
+      ['M1', null],
+      [null, 'Clinic'],
+    ]);
+    const only = header(
+      '<author><assignedAuthor><representedOrganization><name>Clinic</name></representedOrganization></assignedAuthor></author>',
+    );
+    expect(said(only).join()).not.toContain('author');
+  });
+  test('a body of its own kind does not hide that there is none', () => {
+    expect(said(header('<component/>'))).toContain('missing: The record has no body.');
+    expect(said(readDocument(sections(''))).join()).not.toContain('no body');
+    expect(said(header('<component><nonXMLBody/></component>')).join()).not.toContain('no body');
+  });
+});
+
+test('a file that is no record is refused with one sentence and its place', () => {
+  expect(() => readDocument('\n <ClinicalDocument xmlns="urn:other"/>')).toThrow(
+    expect.objectContaining({
+      code: 'notClinicalDocument',
+      message: 'This file is not a CDA record: its root is not a ClinicalDocument of HL7.',
+      line: 2,
+      column: 2,
+    }),
+  );
+  expect(() => readDocument('<section xmlns="urn:hl7-org:v3"/>')).toThrow('not a CDA record');
 });
