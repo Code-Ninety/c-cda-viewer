@@ -98,3 +98,42 @@ test('an element of another namespace does not count', () => {
   const other = record(`${HEADER}<x:title xmlns:x="urn:other">x</x:title>`);
   expect(check(other).findings.map(({ rule }) => rule)).toContain('1198-5254');
 });
+
+test('a nullFlavor and an entry together are told as what they are', () => {
+  const { findings } = check(
+    sections('<templateId root="2.16.840.1.113883.10.20.22.2.61"/><entry/>').replace(
+      '<section>',
+      '<section nullFlavor="NI">',
+    ),
+  );
+  expect(findings.find(({ rule }) => rule === '1098-31227-c')?.message).toBe(
+    'section has a nullFlavor, so it must have no entry, but has 1.',
+  );
+});
+
+test('a template counts only as HL7 writes it', () => {
+  const checked = (section: string) =>
+    check(
+      record(
+        `<component><structuredBody><component>${section}</component></structuredBody></component>`,
+      ),
+    ).checked.length;
+  const id = 'root="2.16.840.1.113883.10.20.22.2.61"';
+  expect(checked(`<section><templateId ${id}/></section>`)).toBe(1);
+  expect(checked(`<section><templateId ${id}/><templateId ${id}/></section>`)).toBe(1);
+  expect(checked(`<section><templateId ${id} extension=""/></section>`)).toBe(0);
+  expect(checked(`<section><templateId ${id} extension="2015-08-01"/></section>`)).toBe(0);
+  expect(checked(`<section><templateId/></section>`)).toBe(0);
+  expect(checked(`<section><x:templateId xmlns:x="urn:other" ${id}/></section>`)).toBe(0);
+  expect(checked(`<section><id ${id}/></section>`)).toBe(0);
+  expect(checked(`<x:section xmlns:x="urn:other"><templateId ${id}/></x:section>`)).toBe(0);
+  expect(checked(`<observation><templateId ${id}/></observation>`)).toBe(0);
+});
+
+test('an attribute counts only on an element of HL7', () => {
+  const code = 'code="48765-2"';
+  const id = '<templateId root="2.16.840.1.113883.10.20.22.2.6.1" extension="2015-08-01"/>';
+  const rules = (inside: string) => check(sections(id + inside)).findings.map(({ rule }) => rule);
+  expect(rules(`<code ${code}/>`)).not.toContain('1198-15350');
+  expect(rules(`<x:code xmlns:x="urn:other" ${code}/>`)).toContain('1198-15350');
+});
