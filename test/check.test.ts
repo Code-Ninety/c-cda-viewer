@@ -55,6 +55,12 @@ describe('messages say what to do', () => {
       'ClinicalDocument must have a code with code="34133-9".',
     );
   });
+  test('a component is named when there is nothing else to name', () => {
+    const ccd = '<templateId root="2.16.840.1.113883.10.20.22.1.2" extension="2015-08-01"/>';
+    expect(message(record(`${ccd}<component/>`), '1198-30660')).toBe(
+      'component must have exactly one structuredBody, but has none.',
+    );
+  });
   test('an element deeper down', () => {
     const target = '<recordTarget><patientRole/></recordTarget>';
     expect(message(record(HEADER + target), '1198-5280')).toBe(

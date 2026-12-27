@@ -170,7 +170,7 @@ export function leftOver(
   }
   if (counts.size === 0) return;
   const names = [...counts].map(([name, count]) => (count === 1 ? name : `${name} (${count})`));
-  notices.push(notice('notShown', `Not shown from ${where}: ${names.join(', ')}.`, element));
+  notices.push(notice('notShown', `Left out of ${where}: ${names.join(', ')}.`, element));
 }
 
 /** The parts of a name, or its plain text, in the order of the file. */

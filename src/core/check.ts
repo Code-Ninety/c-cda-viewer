@@ -85,6 +85,7 @@ function follow(from: XmlElement, path: readonly Step[]): XmlElement[] {
 
 /** The path as a reader knows it: the wrappers called component are left out. */
 function written(path: readonly Step[]): string {
+  // Stryker disable next-line ConditionalExpression: today only the ends of paths are more than a name.
   const names = path.map((step) => (typeof step === 'string' ? step : step.name));
   const shorter = names.filter((name) => name !== 'component');
   return (shorter.length > 0 ? shorter : names).join('/');

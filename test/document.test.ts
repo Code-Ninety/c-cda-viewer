@@ -21,8 +21,8 @@ describe('the header of an official sample', () => {
       attached: null,
     });
     expect(said(document)).toEqual([
-      'notShown: Not shown from the patient: providerOrganization, maritalStatusCode, religiousAffiliationCode, sdtc:raceCode, guardian, birthplace.',
-      'notShown: Not shown from the header: setId, versionNumber, dataEnterer, informant, informationRecipient, legalAuthenticator, authenticator, participant (2).',
+      'notShown: Left out of the patient: providerOrganization, maritalStatusCode, religiousAffiliationCode, sdtc:raceCode, guardian, birthplace.',
+      'notShown: Left out of the header: setId, versionNumber, dataEnterer, informant, informationRecipient, legalAuthenticator, authenticator, participant (2).',
     ]);
     expect(document.templates[0]).toEqual({
       root: '2.16.840.1.113883.10.20.22.1.14',
@@ -284,7 +284,7 @@ describe('nothing the file holds is left out in silence', () => {
       ),
     ).sections;
     expect(one?.notices).toMatchObject([
-      { kind: 'notShown', message: 'Not shown from here: title, author (2), subject.' },
+      { kind: 'notShown', message: 'Left out of this section: title, author (2), subject.' },
     ]);
   });
   test('what stands between bodies and sections', () => {
@@ -293,12 +293,12 @@ describe('nothing the file holds is left out in silence', () => {
     );
     expect(said(document).filter((one) => one.startsWith('notShown'))).toEqual([
       'notShown: Another attached file is not shown.',
-      'notShown: Not shown from the body: loose text.',
-      'notShown: Not shown from the body: code.',
-      'notShown: Not shown from a component: loose text.',
+      'notShown: Left out of the body: loose text.',
+      'notShown: Left out of the body: code.',
+      'notShown: Left out of a component: loose text.',
     ]);
     expect(document.sections[0]?.notices).toMatchObject([
-      { message: 'Not shown from a component: b.' },
+      { message: 'Left out of a component: b.' },
     ]);
   });
   test('parts of the header and of the patient', () => {
@@ -306,8 +306,8 @@ describe('nothing the file holds is left out in silence', () => {
       '<recordTarget><patientRole><patient><guardian/></patient><providerOrganization/></patientRole></recordTarget><participant/><participant/><x:y xmlns:x="urn:other"/>',
     );
     expect(document.notices.filter(({ kind }) => kind === 'notShown')).toMatchObject([
-      { message: 'Not shown from the patient: providerOrganization, guardian.' },
-      { message: 'Not shown from the header: participant (2), y.' },
+      { message: 'Left out of the patient: providerOrganization, guardian.' },
+      { message: 'Left out of the header: participant (2), y.' },
     ]);
   });
 });
@@ -521,7 +521,7 @@ describe('reasons and people in the header', () => {
     expect(quiet.filter((one) => !one.startsWith('missing'))).toEqual([]);
     expect(said(patient('<raceCode/>')).filter((one) => !one.startsWith('missing'))).toEqual([]);
     expect(said(header('<x:title xmlns:x="urn:other"/>'))).toContain(
-      'notShown: Not shown from the header: title.',
+      'notShown: Left out of the header: title.',
     );
   });
   test('organizations, devices and empty addresses', () => {
