@@ -56,12 +56,15 @@ function marked(notices: readonly Notice[]): string[] {
   return notices.map(({ message }) => `(!) ${message}`);
 }
 
-function labelled(label: string, values: readonly (string | null | undefined)[]): string[] {
+/** A label and its words, as the header shows them. */
+export type Field = [label: string, value: string];
+
+function labelled(label: string, values: readonly (string | null | undefined)[]): Field[] {
   const there = values.flatMap((value) => (value ? [fold(value)] : []));
-  return there.length === 0 ? [] : [`${label}: ${there.join(', ')}`];
+  return there.length === 0 ? [] : [[label, there.join(', ')]];
 }
 
-function patientText(patient: Patient): string[] {
+function patientFields(patient: Patient): Field[] {
   return [
     ...labelled('Patient', patient.names),
     ...labelled('Born', [patient.birthTime?.text]),
@@ -82,18 +85,25 @@ function dated(time: Time | null): string {
   return time === null ? '' : ` (${time.text})`;
 }
 
-function headerText(document: ClinicalDocument): string[] {
+/** What the header of the record says, apart from its title. */
+export function headerFields(document: ClinicalDocument): Field[] {
   return [
-    fold(document.title ?? 'Health record'),
     ...labelled('Type', [document.type?.text]),
     ...labelled('Date', [document.time?.text]),
     ...labelled('Confidentiality', [document.confidentiality?.text]),
-    ...document.patients.flatMap(patientText),
+    ...document.patients.flatMap(patientFields),
     ...document.authors.flatMap((author) => {
       const who = [author.person, author.organization].filter(Boolean).join(', ');
-      return who === '' ? [] : [`Author: ${fold(who)}${dated(author.time)}`];
+      return labelled('Author', [who === '' ? null : `${who}${dated(author.time)}`]);
     }),
     ...labelled('Kept by', [document.custodian]),
+  ];
+}
+
+function headerText(document: ClinicalDocument): string[] {
+  return [
+    fold(document.title ?? 'Health record'),
+    ...headerFields(document).map(([label, value]) => `${label}: ${value}`),
     ...marked(document.notices),
   ];
 }
