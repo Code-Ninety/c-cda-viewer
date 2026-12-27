@@ -43,8 +43,9 @@ function silent(from: XmlElement, ...path: string[]): XmlElement | undefined {
 }
 
 function timeOf(notices: Notice[], element: XmlElement | undefined, name: string): Time | null {
-  const value = element?.attributes.get('value');
-  if (element === undefined || value === undefined) return null;
+  if (element === undefined) return null;
+  const value = element.attributes.get('value');
+  if (value === undefined) return null;
   const text = timeText(value);
   if (text === null) {
     notices.push(notice('unreadable', `${name} cannot be read: ${quoted(value)}`, element));
@@ -77,9 +78,10 @@ function identifiers(role: XmlElement): Patient['identifiers'] {
 
 /** A code that need not be there, but whose absence the file may explain. */
 function explained(notices: Notice[], element: XmlElement | undefined, label: string): Code | null {
+  if (element === undefined) return null;
   const code = readCode(element);
-  const reason = element?.attributes.get('nullFlavor');
-  if (element !== undefined && code === null && reason !== undefined) {
+  const reason = element.attributes.get('nullFlavor');
+  if (code === null && reason !== undefined) {
     notices.push(notice('noInformation', `${label}: ${nullFlavorText(reason)}.`, element));
   }
   return code;
@@ -104,10 +106,10 @@ function readPatient(role: XmlElement, notices: Notice[]): Patient {
   }
   const race = explained(notices, child(patient, 'raceCode'), 'Race');
   const ethnicGroup = explained(notices, child(patient, 'ethnicGroupCode'), 'Ethnic group');
-  leftOver(notices, { ...role, children: [...role.children, ...patient.children] }, 'the patient', {
-    once: ['patient', 'administrativeGenderCode', 'birthTime', 'raceCode', 'ethnicGroupCode'],
-    all: ['addr', 'telecom', 'name', 'languageCommunication'],
-  });
+  const all = { ...role, children: [...role.children, ...patient.children] };
+  const codes = ['administrativeGenderCode', 'birthTime', 'raceCode', 'ethnicGroupCode'];
+  const repeated = ['addr', 'telecom', 'name', 'languageCommunication'];
+  leftOver(notices, all, 'the patient', repeated, 'patient', ...codes);
   return {
     names: called,
     identifiers: identifiers(role),
@@ -134,9 +136,8 @@ function firstName(elements: XmlElement[]): string | null {
 
 function readAuthor(author: XmlElement, notices: Notice[]): Party {
   const assigned = child(author, 'assignedAuthor');
-  const device = assigned && child(assigned, 'assignedAuthoringDevice');
-  const software =
-    device && (child(device, 'softwareName') ?? child(device, 'manufacturerModelName'));
+  const device = child(assigned, 'assignedAuthoringDevice');
+  const software = child(device, 'softwareName') ?? child(device, 'manufacturerModelName');
   return {
     person:
       (assigned && firstName(at(assigned, 'assignedPerson', 'name'))) ??
@@ -174,10 +175,15 @@ function readHeader(root: XmlElement, notices: Notice[]): Header {
     const missing = 'The record does not name the organization that keeps it.';
     absent(notices, silent(root, ...keeper), root, 'Custodian', missing);
   }
-  leftOver(notices, root, 'the header', {
-    once: ['title', 'code', 'effectiveTime', 'confidentialityCode', 'languageCode', 'custodian'],
-    all: ['recordTarget', 'author', 'component'],
-  });
+  const once = [
+    'title',
+    'code',
+    'effectiveTime',
+    'confidentialityCode',
+    'languageCode',
+    'custodian',
+  ];
+  leftOver(notices, root, 'the header', ['recordTarget', 'author', 'component'], ...once);
   return {
     title: title === '' ? null : title,
     type: readCode(child(root, 'code')),
@@ -203,10 +209,9 @@ function readBody(
   for (const one of more)
     notices.push(notice('notShown', 'Another attached file is not shown.', one));
   for (const one of children(root, 'component')) {
-    leftOver(notices, one, 'the body', { once: [], all: ['structuredBody', 'nonXMLBody'] });
+    leftOver(notices, one, 'the body', ['structuredBody', 'nonXMLBody']);
   }
-  for (const one of structured)
-    leftOver(notices, one, 'the body', { once: [], all: ['component'] });
+  for (const one of structured) leftOver(notices, one, 'the body', ['component']);
   const index = indexOf(root);
   return {
     sections: structured.flatMap((one) => readSections(one, index, notices)),

@@ -373,6 +373,7 @@ describe('when a section has text', () => {
     '<list><caption>a</caption></list>',
     '<list><item/><item>a</item></list>',
     '<table><tr/><tr><td/><td>a</td></tr></table>',
+    '<table><tr><td>a</td><td/></tr></table>',
     '<table><thead><tr><th>a</th></tr></thead></table>',
     '<table><tfoot><tr><td>a</td></tr></tfoot></table>',
   ])('it has: %s', (text) => expect(missing(text)).toBe(false));
@@ -500,6 +501,14 @@ describe('reasons and people in the header', () => {
     const { patients, notices } = patient('<raceCode nullFlavor="OTH" displayName="Sami"/>');
     expect(patients[0]?.race?.text).toBe('Sami');
     expect(notices.some(({ message }) => message.startsWith('Race'))).toBe(false);
+  });
+  test('nothing is told that the file does not hold', () => {
+    const quiet = said(header('<recordTarget><patientRole/></recordTarget>'));
+    expect(quiet.filter((one) => !one.startsWith('missing'))).toEqual([]);
+    expect(said(patient('<raceCode/>')).filter((one) => !one.startsWith('missing'))).toEqual([]);
+    expect(said(header('<x:title xmlns:x="urn:other"/>'))).toContain(
+      'notShown: Not shown from the header: title.',
+    );
   });
   test('organizations, devices and empty addresses', () => {
     const document =

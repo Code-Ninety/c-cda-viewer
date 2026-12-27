@@ -102,8 +102,8 @@ function clockText(hour?: string, minute?: string, second?: string): string | nu
 export function timeText(value: string): string | null {
   const found = TIME.exec(value);
   if (found === null) return null;
-  const [, year = '', month, day, hour, minute, second, sign, zoneHour, zoneMinute] = found;
-  const date = dateText(year, month, day);
+  const [, , month, day, hour, minute, second, sign, zoneHour, zoneMinute] = found;
+  const date = dateText(value.slice(0, 4), month, day);
   const clock = clockText(hour, minute, second);
   if (date === null || clock === null) return null;
   if (!(within(zoneHour, 0, 23) && within(zoneMinute, 0, 59))) return null;
@@ -135,22 +135,23 @@ export function absent(
   missing: string,
 ): void {
   const reason = element?.attributes.get('nullFlavor');
-  if (reason === undefined) notices.push(notice('missing', missing, element ?? place));
-  else {
-    const message = `${label}: ${nullFlavorText(reason)}.`;
-    notices.push(notice('noInformation', message, element ?? place));
-  }
+  notices.push(
+    reason === undefined
+      ? notice('missing', missing, element ?? place)
+      : notice('noInformation', `${label}: ${nullFlavorText(reason)}.`, element ?? place),
+  );
 }
 
 /** Children that only say how the file is built. */
 const TECHNICAL = ['realmCode', 'typeId', 'templateId', 'id'];
 
-/** Names the children that no view shows. Of those in `once`, only the first is shown. */
+/** Names the children that no view shows: of those in `once`, only the first is shown. */
 export function leftOver(
   notices: Notice[],
   element: XmlElement,
   where: string,
-  { once, all }: { once: readonly string[]; all: readonly string[] },
+  all: readonly string[],
+  ...once: string[]
 ): void {
   const known = [...TECHNICAL, ...all];
   const waited = new Set(once);
@@ -175,6 +176,7 @@ export function nameText(element: XmlElement): string {
     .join(' ');
 }
 
+// Stryker disable next-line StringLiteral: no element has an empty name.
 const ADDRESS_ENDS = ['city', 'state', 'postalCode', 'country', 'useablePeriod'];
 
 export function addressText(element: XmlElement): string {
