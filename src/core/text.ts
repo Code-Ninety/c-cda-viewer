@@ -29,7 +29,7 @@ function line(content: readonly Inline[]): string[] {
 /** Rows with a word in the place of what a cell above or beside covers, so that columns stay in line. */
 function rowsText(rows: readonly Row[]): string[] {
   /** For each column, how many more rows the cell above covers. */
-  const covered: number[] = [];
+  const covered = new Uint16Array(COLUMNS_IN_LINE);
   return rows.map((row) => {
     const written: string[] = [];
     const passCovered = () => {

@@ -69,6 +69,16 @@ describe('messages say what to do', () => {
   });
 });
 
+test('a further race needs a first one', () => {
+  const race = (first: string) =>
+    record(
+      `${HEADER}<recordTarget><patientRole><patient>${first}<sdtc:raceCode code="2"/></patient></patientRole></recordTarget>`,
+    );
+  const rules = (text: string) => check(text).findings.map(({ rule }) => rule);
+  expect(rules(race(''))).toContain('1198-31347-c');
+  expect(rules(race('<raceCode code="1"/>'))).not.toContain('1198-31347-c');
+});
+
 test('an element of another namespace does not count', () => {
   const other = record(`${HEADER}<x:title xmlns:x="urn:other">x</x:title>`);
   expect(check(other).findings.map(({ rule }) => rule)).toContain('1198-5254');

@@ -2,11 +2,9 @@
 import type { AttachedFile, Notice, XmlElement } from './types.ts';
 import { child, fold, notice, quoted, textContent } from './values.ts';
 
-const BASE64_BLANKS = /[ \t\r\n]+/g;
-
 function decoded(written: string): Uint8Array | null {
   try {
-    return Uint8Array.from(atob(written.replace(BASE64_BLANKS, '')), (c) => c.charCodeAt(0));
+    return Uint8Array.from(atob(written), (c) => c.charCodeAt(0));
   } catch {
     return null;
   }

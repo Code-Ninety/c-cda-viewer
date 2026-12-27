@@ -29,6 +29,7 @@ export function indexOf(root: XmlElement): Index {
   let count = 0;
   const walk = (element: XmlElement) => {
     const id = element.attributes.get('ID');
+    // Stryker disable next-line ConditionalExpression: no reference can ask for undefined.
     if (id !== undefined) ids.add(id);
     if (element.name === 'footnote' && element.namespace === HL7) {
       count += 1;
@@ -115,10 +116,7 @@ function readSection(element: XmlElement, index: Index): Section {
   if (!hasWords(content) && entries.length > 0) say('onlyCoded', onlyCoded(entries.length));
   for (const one of narratives.flatMap((narrative) => narrative.notices)) notices.push(one);
   for (const one of referenceNotices(entries, index.ids)) notices.push(one);
-  leftOver(notices, element, 'here', {
-    once: ['title', 'code'],
-    all: ['text', 'entry', 'component'],
-  });
+  leftOver(notices, element, 'here', ['text', 'entry', 'component'], 'title', 'code');
   const inner = readSections(element, index, notices);
   return {
     line: element.line,
@@ -136,7 +134,7 @@ function readSection(element: XmlElement, index: Index): Section {
 /** The sections directly below a body or a section. What stands between them is told in `notices`. */
 export function readSections(parent: XmlElement, index: Index, notices: Notice[]): Section[] {
   for (const one of children(parent, 'component')) {
-    leftOver(notices, one, 'a component', { once: [], all: ['section'] });
+    leftOver(notices, one, 'a component', ['section']);
   }
   return at(parent, 'component', 'section').map((one) => readSection(one, index));
 }
