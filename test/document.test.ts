@@ -21,7 +21,7 @@ describe('the header of an official sample', () => {
       attached: null,
     });
     expect(said(document)).toEqual([
-      'notShown: Not shown from the patient: providerOrganization, maritalStatusCode, religiousAffiliationCode, raceCode, guardian, birthplace.',
+      'notShown: Not shown from the patient: providerOrganization, maritalStatusCode, religiousAffiliationCode, sdtc:raceCode, guardian, birthplace.',
       'notShown: Not shown from the header: setId, versionNumber, dataEnterer, informant, informationRecipient, legalAuthenticator, authenticator, participant (2).',
     ]);
     expect(document.templates[0]).toEqual({
@@ -495,6 +495,13 @@ describe('reasons and people in the header', () => {
     expect(said(patient('<birthTime value="x"/>'))).toContain(
       'unreadable: The birth date cannot be read: "x"',
     );
+  });
+  test('a reason is told at the place where it stands', () => {
+    const { notices } = header('\n<title/>\n <effectiveTime nullFlavor="NI"/>');
+    expect(notices.slice(0, 2)).toMatchObject([
+      { kind: 'missing', line: 2, column: 1 },
+      { kind: 'noInformation', line: 3, column: 2 },
+    ]);
   });
   test('the reason of the patient stands for the name', () => {
     const document = header(

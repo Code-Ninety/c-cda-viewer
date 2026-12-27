@@ -145,6 +145,11 @@ export function absent(
 /** Children that only say how the file is built. */
 const TECHNICAL = ['realmCode', 'typeId', 'templateId', 'id'];
 
+/** A race of HL7's extension is not the race that is shown. */
+function nameWithPrefix({ name, namespace }: XmlElement): string {
+  return namespace === SDTC ? `sdtc:${name}` : name;
+}
+
 /** Names the children that no view shows: of those in `once`, only the first is shown. */
 export function leftOver(
   notices: Notice[],
@@ -160,7 +165,7 @@ export function leftOver(
   const counts = new Map<string, number>();
   for (const one of element.children) {
     if (typeof one === 'string' ? fold(one) === '' : isShown(one)) continue;
-    const name = typeof one === 'string' ? 'loose text' : one.name;
+    const name = typeof one === 'string' ? 'loose text' : nameWithPrefix(one);
     counts.set(name, (counts.get(name) ?? 0) + 1);
   }
   if (counts.size === 0) return;
