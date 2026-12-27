@@ -12,6 +12,7 @@ import type {
   Section,
   Style,
 } from '../core/types.ts';
+import { clean } from '../core/values.ts';
 import { LIMITS, ReadError } from '../core/xml.ts';
 
 const MOST_FINDINGS = 500;
@@ -259,7 +260,8 @@ function show(record: ClinicalDocument): void {
   clear();
   output.append(...(listed.count > 0 ? [navigation] : []), article, checkView(record));
   const sections = `${listed.count} section${listed.count === 1 ? '' : 's'}`;
-  status.textContent = `${record.title ?? 'Health record'}: ${sections}, shown below.`;
+  // One line with our own words: a direction character in the title must not turn them around.
+  status.textContent = `${clean(record.title ?? 'Health record')}: ${sections}, shown below.`;
   closing.hidden = false;
 }
 
@@ -288,6 +290,7 @@ async function openFile(file: File): Promise<void> {
   asked += 1;
   const mine = asked;
   clear();
+  status.textContent = 'Reading the file.';
   if (file.size > LIMITS.size) {
     refuse(`It is larger than ${LIMITS.size} bytes.`);
     return;

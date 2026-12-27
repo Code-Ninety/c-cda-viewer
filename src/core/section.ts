@@ -116,7 +116,7 @@ function readSection(element: XmlElement, index: Index): Section {
   if (!hasWords(content) && entries.length > 0) say('onlyCoded', onlyCoded(entries.length));
   for (const one of narratives.flatMap((narrative) => narrative.notices)) notices.push(one);
   for (const one of referenceNotices(entries, index.ids)) notices.push(one);
-  leftOver(notices, element, 'here', ['text', 'entry', 'component'], 'title', 'code');
+  leftOver(notices, element, 'this section', ['text', 'entry', 'component'], 'title', 'code');
   const inner = readSections(element, index, notices);
   return {
     line: element.line,
