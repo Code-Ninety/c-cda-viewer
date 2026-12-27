@@ -10,7 +10,7 @@
 3. **Mark.** A notice stands where something is missing or cannot be shown. Kinds: `missing`, `noInformation` (the file gives a nullFlavor), `onlyCoded` (entries no text describes), `brokenReference`, `notShown` (picture, attached file, link address, foreign element, text outside cells or items), `unreadable`. Nothing is dropped in silence: children of the header, the patient, a body, a component or a section that the view leaves out (participants, guardian, a section's author) are named in one `notShown` notice. What stands inside the shown author and custodian, such as their address, is not named.
 4. **Check.** 747 of the 797 error rules that HL7's Schematron for C-CDA R2.1 sets for whole documents and sections (`src/core/rules.json`; the 50 others stand there under `notCovered`). Same rule numbers, same places, same answer as the Schematron, also where that is lenient: a rule on `a/b` holds when one `a/b` fulfils it. A template counts only with its exact extension.
 
-Exact wording of every notice and finding: `test/document.test.ts`, `test/narrative.test.ts`, `test/check.test.ts`. Dates keep their own time zone and precision and are never converted. Display text of a code: displayName, originalText, translation, code.
+Exact wording of every notice and finding: `test/document.test.ts`, `test/narrative.test.ts`, `test/check.test.ts`, `test/official-synthetic.test.ts`; of the text: `test/text.test.ts`. Dates keep their own time zone and precision and are never converted. Display text of a code: displayName, originalText, translation, code.
 
 ## Public interface (`src/index.ts`; types in `src/core/types.ts`)
 ```ts

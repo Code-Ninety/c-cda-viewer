@@ -95,6 +95,11 @@ describe('--json', () => {
     expect(document.sections).toHaveLength(18);
     expect(document.root).toBeUndefined();
   });
+  test('nothing in it can steer the terminal, and nothing is lost', async () => {
+    const { out } = await command(['--json', 'x'], { x: record('<title>a\u009B\u202Eb</title>') });
+    expect(out).toContain('"title": "a\\u009b\\u202eb"');
+    expect(JSON.parse(out)[0].document.title).toBe('a\u009B\u202Eb');
+  });
   test('the check', async () => {
     const { code, out } = await command(['--check', '--json', 'b.xml'], bad);
     const [{ checked, findings }] = JSON.parse(out);
