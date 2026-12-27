@@ -5,6 +5,8 @@ export default defineConfig({
     include: ['test/**/*.test.ts'],
     globalSetup: ['test/fetch-xml-tests.ts'],
     maxWorkers: 2,
+    // GitHub's machines are several times slower than a new laptop.
+    testTimeout: 60_000,
     coverage: {
       provider: 'v8',
       include: ['src/**/*.ts'],
