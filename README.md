@@ -1,5 +1,7 @@
 # CDA viewer for C-CDA health records
 
+[![Tests](https://github.com/Code-Ninety/c-cda-viewer/actions/workflows/ci.yml/badge.svg)](https://github.com/Code-Ninety/c-cda-viewer/actions/workflows/ci.yml) [![Security](https://github.com/Code-Ninety/c-cda-viewer/actions/workflows/security.yml/badge.svg)](https://github.com/Code-Ninety/c-cda-viewer/actions/workflows/security.yml)
+
 This CDA viewer opens a US health record in the C-CDA format (a `.xml` file, also written CCDA) in your browser, shows it section by section, and sends nothing anywhere.
 
 It is for people who downloaded their own record or received one and want to read it, and for developers who write or test C-CDA files. You need Node.js 22 or newer to get it. It has no other dependencies, no account and no server.
@@ -70,7 +72,7 @@ The exit code is 0 when nothing was found, 1 when something was, and 2 when a fi
 - It names attached PDFs, pictures and links but does not open them.
 - It does not change files or convert them to FHIR.
 - If you want to turn records into HTML with XSLT, use [HL7's own stylesheet](https://github.com/HL7/CDA-core-xsl).
-- It has been run on macOS with Node.js 24 and in Chrome so far, not on Windows or in other browsers.
+- The page has been tried in Chrome only.
 
 ## How we checked it
 
@@ -88,6 +90,13 @@ cd c-cda-viewer
 npm ci --ignore-scripts
 npm run official
 ```
+
+Machines check every change, and [anyone can read the runs](https://github.com/Code-Ninety/c-cda-viewer/actions):
+
+- More than 900 tests, on Linux, macOS and Windows with Node.js 22, 24 and 26. They cover every line.
+- Small faults, put into the core one at a time: the tests have to notice every one.
+- The page in Chrome: it works and sends nothing.
+- CodeQL, a search for secrets in the whole history, and an audit of the tools for known holes.
 
 ## How it handles files you do not trust
 
