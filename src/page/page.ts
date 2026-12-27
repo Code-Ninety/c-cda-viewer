@@ -15,6 +15,9 @@ import type {
 import { LIMITS, ReadError } from '../core/xml.ts';
 
 const MOST_FINDINGS = 500;
+const MOST_CELLS = 5000;
+/** Beyond this, cells no longer span: a small file could ask for tables that crash the browser. */
+const MOST_SPAN_AREA = 1_000_000;
 
 const KINDS: Record<Notice['kind'], string> = {
   missing: 'Missing',
@@ -89,15 +92,27 @@ function captioned(caption: readonly Inline[]): HTMLElement[] {
   return [element];
 }
 
+/** A row as it is, or cut: a browser takes minutes over a row of a hundred thousand cells. */
+function shortRows(row: Row): Row[] {
+  if (row.length <= MOST_CELLS) return [row];
+  return [row.slice(0, MOST_CELLS), ...shortRows(row.slice(MOST_CELLS))];
+}
+
+/** Places in tables that the cells of the record cover so far. */
+let spanArea = 0;
+
 function rows(name: 'thead' | 'tbody' | 'tfoot', list: readonly Row[]): HTMLElement[] {
   if (list.length === 0) return [];
-  const made = list.map((row) =>
+  const made = list.flatMap(shortRows).map((row) =>
     make(
       'tr',
       row.map((cell) => {
         const element = make(cell.header ? 'th' : 'td', blocks(cell.content));
-        element.colSpan = cell.columnSpan;
-        element.rowSpan = cell.rowSpan;
+        spanArea += cell.columnSpan * cell.rowSpan;
+        if (spanArea <= MOST_SPAN_AREA) {
+          element.colSpan = cell.columnSpan;
+          element.rowSpan = cell.rowSpan;
+        }
         return element;
       }),
     ),
@@ -234,6 +249,7 @@ function clear(): void {
 }
 
 function show(record: ClinicalDocument): void {
+  spanArea = 0;
   const listed: Listed = { list: make('ul', []), count: 0 };
   const article = make('article', headerView(record));
   article.setAttribute('aria-label', 'Health record');

@@ -13,6 +13,10 @@ const HOSTILE = `<ClinicalDocument xmlns="urn:hl7-org:v3"><title>&lt;img src=x o
 </text></section></component></structuredBody></component></ClinicalDocument>`;
 const ENTITY = `<!DOCTYPE d [<!ENTITY x SYSTEM "file:///etc/passwd">]><ClinicalDocument xmlns="urn:hl7-org:v3"><title>&x;</title></ClinicalDocument>`;
 
+function table(inside: string): string {
+  return `<ClinicalDocument xmlns="urn:hl7-org:v3"><component><structuredBody><component><section><title>T</title><text><table>${inside}</table></text></section></component></structuredBody></component></ClinicalDocument>`;
+}
+
 const address = pathToFileURL(resolve('dist-page/index.html')).href;
 const browser = await chromium.launch({ channel: 'chrome' });
 try {
@@ -65,6 +69,25 @@ try {
     await record.locator('img, iframe, script, a[href], [onclick], [onerror], [style]').count(),
     0,
   );
+
+  // Tables made to crash a browser: too many rows for one call, cells over a billion places.
+  const rows = '<tr><td>a</td></tr>'.repeat(130_000);
+  await open('t.xml', Buffer.from(table(rows)));
+  await record.getByRole('heading', { name: 'T', exact: true }).waitFor();
+  const wide = `<tr>${'<td colspan="1000" rowspan="1000">x</td>'.repeat(20)}</tr>`.repeat(1000);
+  await open('w.xml', Buffer.from(table(`<tr>${'<td>b</td>'.repeat(12_000)}</tr>${wide}`)));
+  await record.getByText('b', { exact: true }).first().waitFor();
+  assert.equal(await record.locator('td').count(), 32_000);
+
+  // A file dropped on the page.
+  await page.evaluate(`(() => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File([${JSON.stringify(table('<tr><td>dropped</td></tr>'))}], 'd.xml'));
+    for (const type of ['dragover', 'drop']) {
+      document.body.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
+    }
+  })()`);
+  await record.getByText('dropped').waitFor();
 
   // An entity: refused, and the record before is gone.
   await open('e.xml', Buffer.from(ENTITY));
