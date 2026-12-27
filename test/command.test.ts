@@ -13,6 +13,7 @@ async function command(args: string[], files: Record<string, string | Uint8Array
       if (file === undefined) throw new Error(`ENOENT: no such file: ${path}`);
       return typeof file === 'string' ? new TextEncoder().encode(file) : file;
     },
+    page: () => '<!doctype html>the page\n',
     out: (text) => {
       out += text;
     },
@@ -31,6 +32,19 @@ test('help and version', async () => {
   expect(await command([])).toEqual({ code: 2, out: '', err: HELP });
   expect(HELP).toContain('Not medical advice');
   expect(HELP.split('\n').every((line) => line.length <= 80)).toBe(true);
+});
+
+test('--page writes the browser page, and nothing beside it', async () => {
+  const page = { code: 0, out: '<!doctype html>the page\n', err: '' };
+  expect(await command(['--page'])).toEqual(page);
+  for (const args of [
+    ['--page', 'r.xml'],
+    ['--check', '--page'],
+  ]) {
+    const { code, out, err } = await command(args, referral);
+    expect([code, out]).toEqual([2, '']);
+    expect(err).toMatch(/^--page stands alone\.\n/u);
+  }
 });
 
 describe('the record as text', () => {
@@ -177,6 +191,7 @@ test('a failure while writing is told with code 2, not as a finding', async () =
   const code = await run(['--json', 'x'], {
     version: '1',
     read: () => Promise.resolve(new TextEncoder().encode(record(''))),
+    page: () => '',
     out: () => {
       throw new RangeError('Invalid string length');
     },

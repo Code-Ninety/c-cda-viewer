@@ -9,17 +9,21 @@ import { ReadError } from './core/xml.ts';
 export interface Around {
   version: string;
   read: (path: string) => Promise<Uint8Array>;
+  /** The page for the browser: one HTML file that needs no other. */
+  page: () => string;
   out: (text: string) => void;
   err: (text: string) => void;
 }
 
 export const HELP = `Usage: c-cda-viewer [--check] [--json] <file>...
+       c-cda-viewer --page > viewer.html
 
 Shows C-CDA health records as plain text. "-" reads standard input.
 Everything stays on this computer: nothing is sent and nothing is stored.
 
   --check    check against HL7's rules for documents and sections of C-CDA R2.1
   --json     write the records, or the checks, as a JSON list
+  --page     write the viewer for the browser, one HTML file
   --help     show this text
   --version  show the version
 
@@ -107,6 +111,14 @@ export async function run(args: readonly string[], around: Around): Promise<numb
   }
   if (args.includes('--version')) {
     around.out(`${around.version}\n`);
+    return 0;
+  }
+  if (args.includes('--page')) {
+    if (args.length > 1) {
+      around.err(`--page stands alone.\n\n${HELP}`);
+      return 2;
+    }
+    around.out(around.page());
     return 0;
   }
   const options = args.filter((arg) => arg.startsWith('-') && arg !== '-');
