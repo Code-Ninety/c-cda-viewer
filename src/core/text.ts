@@ -47,6 +47,7 @@ function rowsText(rows: readonly Row[]): string[] {
       while (written.length < end) written.push('');
     }
     passCovered();
+    // Stryker disable next-line EqualityOperator: nothing is kept beyond the last column.
     for (let column = written.length; column < covered.length; column += 1) {
       covered[column] = Math.max(0, (covered[column] ?? 0) - 1);
     }

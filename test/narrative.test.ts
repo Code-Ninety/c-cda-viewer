@@ -432,6 +432,9 @@ describe('what stands where it does not belong', () => {
     expect(content).toMatchObject(expected);
     expect(content).toHaveLength(expected.length);
   });
+  test('no caption leaves no empty line', () => {
+    expect(read('<paragraph><list/></paragraph>').content).toMatchObject([{ kind: 'list' }]);
+  });
   test('a caption of an item', () => {
     const { content } = read(
       '<list><item><caption>a<paragraph>b</paragraph></caption>c</item><item>d</item></list>',
