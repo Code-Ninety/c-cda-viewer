@@ -261,3 +261,188 @@ describe('blanks and pieces, as they are given back', () => {
     expect(read('<footnote ID="new">a</footnote>').content).toMatchObject([{ number: 0 }]);
   });
 });
+
+describe('what stands where it does not belong', () => {
+  /** The words by row or item, and what is said. */
+  const shape = (inside: string) => {
+    const { content, notices } = read(inside);
+    const words = content.map((block) => {
+      if (block.kind === 'list')
+        return { caption: block.caption.length, items: block.items.map(pieces) };
+      if (block.kind !== 'table') return pieces([block]);
+      const rows = (part: typeof block.body) =>
+        part.map((row) => row.map((c) => pieces(c.content).join()));
+      return { head: rows(block.head), body: rows(block.body), foot: rows(block.foot) };
+    });
+    return [...words, ...notices.map(({ message }) => message)];
+  };
+  const alien = (name: string) =>
+    `"${name}" does not belong in the text of a section. Only its words are shown.`;
+  const outside = (text: string) => `Text outside the cells of a table is not shown: "${text}"`;
+  const body = (...rows: string[][]) => ({ head: [], body: rows, foot: [] });
+  test.each<[string, string, unknown[]]>([
+    [
+      'blanks between items and rows',
+      '<list> <item>a</item> </list><table> <tr> <td>b</td> </tr> </table>',
+      [{ caption: 0, items: [['a']] }, body(['b'])],
+    ],
+    [
+      'another element as an item',
+      '<list><paragraph>a</paragraph><item>b</item></list>',
+      [{ caption: 0, items: [['a'], ['b']] }, alien('paragraph')],
+    ],
+    [
+      'an item of another namespace',
+      '<list><item xmlns="urn:x">a</item></list>',
+      [{ caption: 0, items: [['a']] }, alien('item')],
+    ],
+    [
+      'a line break between items',
+      '<list><br/><item>a</item></list>',
+      [{ caption: 0, items: [['a']] }],
+    ],
+    [
+      'a line break with words between items',
+      '<list><br>a</br></list>',
+      [{ caption: 0, items: [['a']] }, alien('br')],
+    ],
+    [
+      'an empty paragraph between items',
+      '<list><paragraph/></list>',
+      [{ caption: 0, items: [[]] }, alien('paragraph')],
+    ],
+    [
+      'a caption of a list with more than a line',
+      '<list><caption>a<paragraph>b</paragraph></caption><item>c</item></list>',
+      [{ caption: 1, items: [['c']] }, ['b']],
+    ],
+    [
+      'a caption of a table with more than a line',
+      '<table><caption>a<paragraph>b</paragraph></caption></table>',
+      [body(), ['b']],
+    ],
+    [
+      'a wrapper around rows',
+      '<table><content><tr><td>a</td></tr></content></table>',
+      [body(['a']), alien('content')],
+    ],
+    [
+      'a wrapper around a part',
+      '<table><content>w<thead><tr><td>a</td></tr></thead></content></table>',
+      [{ head: [['a']], body: [], foot: [] }, alien('content'), outside('w')],
+    ],
+    [
+      'a wrapper around cells',
+      '<table><tr><content><td>a</td><th>b</th></content></tr></table>',
+      [body(['a', 'b']), alien('content')],
+    ],
+    [
+      'wrappers around tbody and tfoot',
+      '<table><a><tbody><tr><td>a</td></tr></tbody></a><b><tfoot><tr><td>b</td></tr></tfoot></b></table>',
+      [{ head: [], body: [['a']], foot: [['b']] }, alien('a'), alien('b')],
+    ],
+    [
+      'a wrapper around a header cell only',
+      '<table><tr><a><th>a</th></a></tr></table>',
+      [body(['a']), alien('a')],
+    ],
+    [
+      'words in a wrapper without cells',
+      '<table><content>a</content><tr><content>b</content></tr></table>',
+      [body([]), outside('a'), outside('b')],
+    ],
+    [
+      'an empty wrapper, and a line break',
+      '<table><content/><br/></table>',
+      [body(), alien('content')],
+    ],
+    [
+      'columns',
+      '<table><colgroup><col/></colgroup><col/><tr><td>a</td></tr></table>',
+      [body(['a'])],
+    ],
+    [
+      'words in columns',
+      '<table><colgroup>a</colgroup><col>b</col></table>',
+      [body(), outside('a'), outside('b')],
+    ],
+    ['cells outside a row', '<table><td>a</td></table>', [body(), outside('a')]],
+    [
+      'a cell of another namespace',
+      '<table><tr><td xmlns="urn:x">a</td></tr></table>',
+      [body([]), outside('a')],
+    ],
+    [
+      'rows of another namespace',
+      '<table><tr xmlns="urn:x">a</tr></table>',
+      [body(), outside('a')],
+    ],
+    ['a row in a row', '<table><tr><tr><td>a</td></tr></tr></table>', [body(['a']), alien('tr')]],
+    [
+      'a head in a body',
+      '<table><tbody><thead><tr><td>a</td></tr></thead></tbody></table>',
+      [{ head: [['a']], body: [], foot: [] }],
+    ],
+    ['words in a footnote mark', 'a<footnoteRef IDREF="f1">b</footnoteRef>', [['a[1]b']]],
+    [
+      'a footnote mark that names nothing',
+      '<footnoteRef/>',
+      [['[]'], 'A footnote mark points to a footnote that is not in the file: ""'],
+    ],
+    ['a link without an address', '<linkHtml>a</linkHtml>', [['a']]],
+  ])('%s', (_, inside, expected) => expect(shape(inside)).toEqual(expected));
+
+  const caption = (text: string) => ({ kind: 'paragraph', caption: [plain(text)] });
+  test.each<[string, string, unknown[]]>([
+    [
+      'of a paragraph',
+      '<paragraph><caption>a</caption>b</paragraph>',
+      [{ ...caption('a'), content: [plain('b')] }],
+    ],
+    [
+      'of an empty paragraph',
+      '<paragraph><caption>a</caption></paragraph>',
+      [{ ...caption('a'), content: [] }],
+    ],
+    [
+      'of a paragraph that starts with a list',
+      '<paragraph><caption>a</caption><list/></paragraph>',
+      [{ ...caption('a'), content: [] }, { kind: 'list' }],
+    ],
+    [
+      'of a paragraph in a paragraph',
+      '<paragraph><caption>a</caption><paragraph><caption>b</caption>c</paragraph></paragraph>',
+      [
+        { ...caption('a'), content: [] },
+        { ...caption('b'), content: [plain('c')] },
+      ],
+    ],
+    [
+      'with more than a line',
+      '<paragraph><caption>a<paragraph>c</paragraph></caption>b</paragraph>',
+      [{ ...caption('a'), content: [plain('b')] }, paragraph(plain('c'))],
+    ],
+    [
+      'that holds a list only',
+      '<paragraph><caption><list/></caption>b</paragraph>',
+      [paragraph(plain('b')), { kind: 'list' }],
+    ],
+  ])('a caption %s', (_, inside, expected) => {
+    const { content } = read(inside);
+    expect(content).toMatchObject(expected);
+    expect(content).toHaveLength(expected.length);
+  });
+  test('a caption of an item', () => {
+    const { content } = read(
+      '<list><item><caption>a<paragraph>b</paragraph></caption>c</item><item>d</item></list>',
+    );
+    expect(content).toMatchObject([
+      {
+        items: [
+          [{ ...caption('a'), content: [] }, paragraph(plain('b')), paragraph(plain('c'))],
+          [paragraph(plain('d'))],
+        ],
+      },
+    ]);
+  });
+});
