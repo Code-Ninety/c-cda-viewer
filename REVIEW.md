@@ -15,10 +15,10 @@ Read cold by someone who did not build it. Each fault was first a failing test, 
 ## Hostile files, fixed
 | Finding | How it showed | Now |
 |---|---|---|
-| **1.2 MB crashed the browser tab:** 20,000 cells with `colspan` and `rowspan` 1000 | Chrome: "Target crashed" | Spans end at 1,000,000 places in a record; in the page test |
+| **0.8 MB crashed the browser tab:** 20,000 cells with `colspan` and `rowspan` 1000 | Chrome: "Target crashed" | Spans end at 1,000,000 places in a record; in the page test |
 | A row of 300,000 cells froze the tab for more than a minute | Chrome | Rows are cut after 5,000 cells; 900,000 cells take 13 s |
 | `styleCode="Bold Bold …"` made one style, and one element inside another, for each word | "a style named a million times is one style" | One |
-| 1.9 million small elements, inside the limits, ended Node: out of memory | command | Limit 1 million, and elements without attributes share one map. All 28 hostile inputs of 10 to 50 MB end in under 10 s and 2 GB |
+| 1.9 million small elements, inside the limits, ended Node: out of memory | command | Limit 1 million, and elements without attributes share one map. All 29 hostile inputs of 5 to 50 MB are read or refused in under 10 s and 2 GB |
 | `&#10;` in an attribute started a line of its own, so a file could write notices | "no value from the file starts a line of its own" | A notice is one line |
 | JSON too long for a string: stack trace and exit 1, which means "found something" | 300,000 lines, 90 lists deep | One sentence, exit 2 |
 | `readDocument(x, { size })` switched every other limit off without a word | "one limit can be changed, and the others stay" | Defaults stay; `LIMITS` is frozen |
