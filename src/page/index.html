@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <!-- POLICY -->
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>C-CDA viewer: read a health record on your own computer</title>
+    <link rel="icon" href="data:," />
+    <!-- STYLE -->
+  </head>
+  <body>
+    <header class="top">
+      <h1>C-CDA viewer</h1>
+      <p>
+        Reads a health record in the C-CDA format inside this page. The file is not sent anywhere and
+        nothing is stored.
+      </p>
+      <p class="controls">
+        <label for="file">Open a health record</label>
+        <input id="file" type="file" accept=".xml,.cda,text/xml,application/xml" />
+        <button id="example" type="button">Show an example</button>
+        <button id="close" type="button" hidden>Close the record</button>
+      </p>
+      <p class="hint">You can also drop a file on the page.</p>
+      <p id="status" role="status"></p>
+      <noscript><p>This page needs JavaScript to read a file.</p></noscript>
+    </header>
+    <main id="output"></main>
+    <footer>
+      <p>
+        Not medical advice and not a certification. HL7, CDA and C-CDA are trademarks of Health Level
+        Seven International, which neither made nor approved this tool. Codes of document and section
+        types come from LOINC (loinc.org), copyright Regenstrief Institute, Inc.
+      </p>
+    </footer>
+    <!-- SCRIPT -->
+  </body>
+</html>
