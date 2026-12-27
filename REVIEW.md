@@ -32,7 +32,6 @@ Looked for and not found: entities or DOCTYPE read, a request, script or address
 - `check.ts` had a function for numbers and a second one for words; each kind of rule now writes its own sentence.
 
 ## Not changed, and why
-- No README yet: it is the next step. The first example a new user has today is `--help`.
 - Header cells have no `scope`: browsers work it out, and a guess would be wrong for tables without a head.
 - The author's address and phone are not named among what is left out. SPEC.md says so.
 - Lines with a different rule number and the same words stay two lines: they are two rules.
@@ -49,3 +48,5 @@ Looked for and not found: entities or DOCTYPE read, a request, script or address
 | `npm audit`, `npm audit signatures` | 0 known holes, 247 signatures verified |
 
 As a new user: packed, installed in an empty folder, `--help`, a care plan as text, `--check`, a folder and a missing file as input, and the library from a script. All as described.
+
+Since the review: `--page` writes the page to standard output, and the page is now part of the package, which grew to about 85 kB for that. README, changelog and release kit were added.

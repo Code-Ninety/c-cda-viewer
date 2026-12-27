@@ -1,0 +1,42 @@
+{
+  "name": "C-CDA Viewer",
+  "organisation": "Code Ninety",
+  "account": "codeninety",
+  "repository": "Code-Ninety/c-cda-viewer",
+  "homepage": "https://codeninety.com/industries/healthcare",
+  "maintainer": "Code Ninety, healthcare interoperability",
+  "licence": "MIT",
+  "short_text": "CDA viewer: reads C-CDA (CCDA) health records in your browser, marks what is missing, sends nothing",
+  "about": "A viewer for US health records in the C-CDA format (HL7 Clinical Document Architecture). One HTML page shows the record section by section in the browser and marks what is missing, cannot be read or is left out; the same view works on the command line and as a JavaScript library. A basic check covers 747 of the 797 error rules that HL7's Schematron sets for documents and sections of release 2.1. The record is not sent anywhere. It is no medical advice and no certification, and it does not check coded entries: for that there is the ONC reference validator. MIT licence.",
+  "keywords": [
+    "C-CDA",
+    "CCDA",
+    "CDA",
+    "CDA viewer",
+    "CCDA viewer",
+    "HL7",
+    "health records",
+    "CCDA validator"
+  ],
+  "usage": "npx c-cda-viewer --page > viewer.html",
+  "needs": [
+    "Node.js 22 or newer",
+    "A health record in the C-CDA format, or the example in the page"
+  ],
+  "package": "",
+  "npm_package": "c-cda-viewer",
+  "image": "",
+  "sample_mode": "",
+  "smoke_tool": "",
+  "live_env": [],
+  "image_extras": [],
+  "sites": {
+    "pypi": false,
+    "npm": true,
+    "mcp_registry": false,
+    "dockerhub": false,
+    "anaconda": false,
+    "zenodo": true,
+    "codeberg": true
+  }
+}
