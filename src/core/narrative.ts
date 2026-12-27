@@ -1,7 +1,7 @@
 // The text of a section: CDA's narrative markup as blocks and inline pieces. Words are never lost in
 // silence: what cannot stand where it is, is shown as words or told in a notice.
 import type { Block, Cell, Inline, Notice, Row, Style, Text, XmlElement } from './types.ts';
-import { fold, HL7, notice, quoted, textContent } from './values.ts';
+import { children, elementsOf, fold, HL7, notice, quoted, textContent } from './values.ts';
 
 interface Context {
   styles: readonly Style[];
@@ -37,16 +37,18 @@ export function footnoteKey(element: XmlElement): string {
 }
 
 function styled(context: Context, styles: Style[]): Context {
-  const added = [...new Set(styles)].filter((style) => !context.styles.includes(style));
-  return added.length === 0 ? context : { ...context, styles: [...context.styles, ...added] };
+  return { ...context, styles: [...new Set([...context.styles, ...styles])] };
 }
 
 function contextOf(element: XmlElement, outer: Context): Context {
-  const codes = element.attributes.get('styleCode')?.split(' ') ?? [];
-  const context = styled(
-    outer,
-    codes.flatMap((code) => STYLE_CODES.get(code) ?? []),
-  );
+  const written = element.attributes.get('styleCode');
+  const context =
+    written === undefined
+      ? outer
+      : styled(
+          outer,
+          written.split(' ').flatMap((code) => STYLE_CODES.get(code) ?? []),
+        );
   const revised = element.attributes.get('revised');
   return revised === 'insert' || revised === 'delete' ? { ...context, revised } : context;
 }
@@ -180,16 +182,11 @@ function captionOf(
   return { caption: first.content, after: blocks.slice(1) };
 }
 
-function isCaption(one: XmlElement | string): one is XmlElement {
-  return typeof one !== 'string' && one.name === 'caption' && one.namespace === HL7;
-}
-
 /** The children without the captions, and the captions. */
 function split(element: XmlElement): { captions: XmlElement[]; rest: (XmlElement | string)[] } {
-  return {
-    captions: element.children.filter(isCaption),
-    rest: element.children.filter((one) => !isCaption(one)),
-  };
+  const captions = children(element, 'caption');
+  const those = new Set<XmlElement | string>(captions);
+  return { captions, rest: element.children.filter((one) => !those.has(one)) };
 }
 
 const paragraph: Handler = (reading, flow, element, context) => {
@@ -281,7 +278,7 @@ const TABLE_NAMES = new Set(['thead', 'tbody', 'tfoot', 'tr', 'th', 'td']);
  * then read; otherwise its words are told. A line break there says nothing.
  */
 function wraps(reading: Reading, element: XmlElement): boolean {
-  if (element.children.some((one) => typeof one !== 'string' && TABLE_NAMES.has(one.name))) {
+  if (elementsOf(element).some((one) => TABLE_NAMES.has(one.name))) {
     misplaced(reading, element);
     return true;
   }
@@ -292,8 +289,8 @@ function wraps(reading: Reading, element: XmlElement): boolean {
 }
 
 function span(value: string | undefined): number {
-  const number = value !== undefined && SPANS.test(value) ? Number(value) : 1;
-  return number >= 1 && number <= 1000 ? number : 1;
+  const number = SPANS.test(String(value)) ? Number(value) : 1;
+  return number <= 1000 ? Math.max(number, 1) : 1;
 }
 
 function cell(reading: Reading, element: XmlElement, outer: Context): Cell {
@@ -346,6 +343,7 @@ function tablePart(
   element: XmlElement,
   context: Context,
 ): void {
+  // Stryker disable next-line StringLiteral: any word that is no name here does.
   const name = element.namespace === HL7 ? element.name : '';
   const part = PARTS.get(name);
   if (name === 'tr') rows.push(row(reading, element, context));
@@ -381,7 +379,7 @@ function marked(style: Style): Handler {
 
 const link: Handler = (reading, flow, element, context) => {
   const address = element.attributes.get('href');
-  if (address !== undefined && !address.startsWith('#')) {
+  if (address?.startsWith('#') === false) {
     say(reading, `A link is shown as text only. It leads to: ${address}`, element);
   }
   walk(reading, flow, element, context);
@@ -409,7 +407,7 @@ const footnoteRef: Handler = (reading, flow, element, context) => {
     reading.notices.push(notice('brokenReference', message, element));
   }
   flow.waiting.push({ kind: 'footnoteRef', number });
-  if (textContent(element) !== '') walk(reading, flow, element, context);
+  walk(reading, flow, element, context);
 };
 
 const HANDLERS = new Map<string, Handler>([

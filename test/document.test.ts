@@ -416,6 +416,13 @@ test('templates of the document and of a section, with what they leave out', () 
   expect(header(one).templates).toEqual(expected);
 });
 
+test('footnotes without an ID have their own numbers', () => {
+  const [one] = readDocument(
+    sections('<text><footnote>a</footnote><footnote>b</footnote></text>'),
+  ).sections;
+  expect(pieces(one?.content ?? [])).toEqual(['[1]. a', '[2]. b']);
+});
+
 test('only footnotes of HL7 are counted', () => {
   const other = '<footnote xmlns="urn:other">x</footnote>';
   const [one] = readDocument(sections(`<text>${other}<footnote>a</footnote></text>`)).sections;
