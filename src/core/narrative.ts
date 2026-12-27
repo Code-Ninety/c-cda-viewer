@@ -223,6 +223,7 @@ const list: Handler = (reading, flow, element, context) => {
       continue;
     }
     const inner = newFlow();
+    if (one.name === 'br' && one.children.length === 0) continue;
     if (one.name === 'item' && one.namespace === HL7) item(reading, inner, one, context);
     else visit(reading, inner, strayed(reading, one), context);
     items.push(done(inner));
@@ -259,16 +260,35 @@ interface Table {
   foot: Row[];
 }
 
+/** What stands outside every cell is told in full, so that no word is lost. */
+function outside(reading: Reading, text: string, element: XmlElement): void {
+  say(reading, `Text outside the cells of a table is not shown: "${text}"`, element);
+}
+
 /** The elements among the children; other text is told. */
 function insideTable(reading: Reading, element: XmlElement): XmlElement[] {
   return element.children.flatMap((one) => {
     if (typeof one !== 'string') return [one];
-    if (fold(one) !== '') {
-      const lost = quoted(fold(one));
-      say(reading, `Text outside the cells of a table is not shown: ${lost}`, element);
-    }
+    if (fold(one) !== '') outside(reading, fold(one), element);
     return [];
   });
+}
+
+const TABLE_NAMES = new Set(['thead', 'tbody', 'tfoot', 'tr', 'th', 'td']);
+
+/**
+ * An element that does not belong among rows or cells. True when it holds some of them, which are
+ * then read; otherwise its words are told. A line break there says nothing.
+ */
+function wraps(reading: Reading, element: XmlElement): boolean {
+  if (element.children.some((one) => typeof one !== 'string' && TABLE_NAMES.has(one.name))) {
+    misplaced(reading, element);
+    return true;
+  }
+  const text = fold(textContent(element));
+  if (text !== '') outside(reading, text, element);
+  else if (element.name !== 'br') misplaced(reading, element);
+  return false;
 }
 
 function span(value: string | undefined): number {
@@ -293,9 +313,10 @@ function isCell(element: XmlElement): boolean {
 
 function row(reading: Reading, element: XmlElement, outer: Context): Row {
   const context = contextOf(element, outer);
-  return insideTable(reading, element).map((one) =>
-    cell(reading, isCell(one) ? one : strayed(reading, one), context),
-  );
+  return insideTable(reading, element).flatMap((one) => {
+    if (isCell(one)) return [cell(reading, one, context)];
+    return wraps(reading, one) ? row(reading, one, context) : [];
+  });
 }
 
 const PARTS = new Map<string, 'head' | 'body' | 'foot'>([
@@ -333,7 +354,7 @@ function tablePart(
   } else if (name === 'caption') table.caption.push(element);
   else if (name === 'colgroup' || name === 'col') {
     tableParts(reading, table, rows, element, context);
-  } else rows.push([cell(reading, strayed(reading, element), context)]);
+  } else if (wraps(reading, element)) tableParts(reading, table, rows, element, context);
 }
 
 const tableElement: Handler = (reading, flow, element, context) => {
