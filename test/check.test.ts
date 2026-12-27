@@ -69,6 +69,21 @@ describe('messages say what to do', () => {
   });
 });
 
+test('an entry counts when it holds exactly one of what the rule names', () => {
+  const observation =
+    '<observation><templateId root="2.16.840.1.113883.10.20.22.4.144"/></observation>';
+  const rules = (...entries: string[]) =>
+    check(
+      sections(
+        `<templateId root="2.16.840.1.113883.10.20.22.2.61"/>${entries.map((one) => `<entry>${one}</entry>`).join('')}`,
+      ),
+    ).findings.map(({ rule }) => rule);
+  expect(rules(observation)).not.toContain('1098-31227-c');
+  expect(rules(observation, observation)).not.toContain('1098-31227-c');
+  expect(rules(observation + observation)).toContain('1098-31227-c');
+  expect(rules('')).toContain('1098-31227-c');
+});
+
 test('a further race needs a first one', () => {
   const race = (first: string) =>
     record(

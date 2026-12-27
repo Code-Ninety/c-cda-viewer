@@ -87,20 +87,12 @@ function follow(from: XmlElement, path: readonly Step[]): XmlElement[] {
 function counted(from: XmlElement, rule: Counting): number {
   const found = follow(from, rule.count);
   const { holding } = rule;
-  if (holding === undefined || rule.kind === 'entries') return found.length;
+  if (holding === undefined) return found.length;
   return found.filter((one) => follow(one, holding).length === 1).length;
 }
 
 function enough(rule: Counting, count: number): boolean {
   return rule.is === 'one' ? count === 1 : count > 0;
-}
-
-/** Entries of which at least one holds what the rule names. */
-function entriesCount(element: XmlElement, rule: Counting): number {
-  const found = follow(element, rule.count);
-  const { holding } = rule;
-  if (holding === undefined) return found.length;
-  return found.filter((one) => follow(one, holding).length > 0).length;
 }
 
 function brokenComparison(element: XmlElement, rule: Comparing): number[] | null {
@@ -116,7 +108,7 @@ function brokenEntries(element: XmlElement, rule: Counting): number[] | null {
     const entries = follow(element, ['entry']).length;
     return entries === 0 ? null : [entries];
   }
-  const count = entriesCount(element, rule);
+  const count = counted(element, rule);
   return enough(rule, count) ? null : [count];
 }
 
