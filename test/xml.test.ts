@@ -120,6 +120,7 @@ describe('what is refused, and where', () => {
     ['< in an attribute', '<a b="<"/>', 'syntax', '1:7'],
     [']]> in text', '<a>]]></a>', 'syntax', '1:4'],
     ['-- in a comment', '<a><!-- -- --></a>', 'syntax', '1:9'],
+    ['a colon in a processing instruction', '<a><?b:c?></a>', 'namespace', '1:4'],
     ['a control character', '<a>\u0001</a>', 'syntax', '1:4'],
     ['a numbered control character', '<a>&#0;</a>', 'syntax', '1:4'],
     ['a declaration that is not at the start', ' <?xml version="1.0"?><a/>', 'syntax', '1:2'],
@@ -306,6 +307,7 @@ describe('every reason to refuse has its sentence', () => {
     ['x', '1:1 This is not an XML document.'],
     ['<', '1:2 A name is expected here.'],
     ['<a', '1:3 A tag is not complete.'],
+    ['<\na/>\n', '1:2 A name is expected here.'],
     ['<a b', '1:5 The markup is not complete.'],
     ['<a/', '1:3 The markup is not complete.'],
     ['<a b="1"c="2"/>', '1:9 A tag is not complete.'],
@@ -359,6 +361,11 @@ describe('every reason to refuse has its sentence', () => {
     ['<a>'.repeat(201), '1:601 The elements stand too deep inside one another.'],
   ])('%s', (input, expected) => expect(told(input)).toBe(expected));
 
+  test('a colon or a namespace in the wrong place is a problem of namespaces', () => {
+    for (const input of ['<:a/>', '<a xmlns:b=""/>', '<xmlns:a/>']) {
+      expect(problem(input)).toMatch(/^namespace /u);
+    }
+  });
   test('a file with too many elements, and one that is too large', () => {
     expect(() => readXml('<a><b/><b/></a>', { elements: 2 })).toThrow(
       'The file has too many elements.',
@@ -413,6 +420,27 @@ describe('every reason to refuse has its sentence', () => {
       bytes(saying('KOI8-R')),
       '1:1 The encoding of the file is not one that is read.',
     ],
+    [
+      'a declaration that is not at the start',
+      bytes(` ${saying('KOI8-R')}`),
+      '1:2 The XML declaration may only stand at the start.',
+    ],
+    [
+      'blanks around the name',
+      bytes(saying('KOI8-R').replace('encoding=', 'encoding = ')),
+      '1:1 The encoding of the file is not one that is read.',
+    ],
+    ...[
+      [0x20, 0xbb, 0xbf],
+      [0xef, 0x20, 0xbf],
+      [0xef, 0xbb, 0x20],
+      [0x20, 0x20, 0xbf],
+      [0xef, 0x20, 0x20],
+    ].map((mark): [string, Uint8Array, string] => [
+      `a mark of UTF-8 with other bytes: ${mark}`,
+      Buffer.concat([Uint8Array.from(mark), bytes(saying('ISO-8859-1'))]),
+      notFitting,
+    ]),
     [
       'US-ASCII with more',
       Buffer.from(saying('US-ASCII', '\u0080'), 'latin1'),
@@ -485,7 +513,8 @@ describe('what has to be read, also when it looks odd', () => {
   test('two CDATA pieces side by side, and brackets at their ends', () => {
     expect(readXml('<a><![CDATA[1]]><![CDATA[]]><![CDATA[]2]]]></a>').children).toEqual(['1]2]']);
   });
-  test('an element without text has no children', () => {
+  test('an element without text has no children, and without a namespace an empty one', () => {
+    expect(readXml('<a/>').namespace).toBe('');
     expect(readXml('<a><!--1--><![CDATA[]]></a>').children).toEqual([]);
     expect(readXml('<a><b/><c/></a>').children).toHaveLength(2);
   });

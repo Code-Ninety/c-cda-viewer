@@ -75,6 +75,7 @@ function strict(label: string, bytes: Uint8Array): string {
 /** One character for each byte: ISO-8859-1. */
 function latin1(bytes: Uint8Array): string {
   const parts: string[] = [];
+  // Stryker disable next-line EqualityOperator: one more piece would be empty.
   for (let at = 0; at < bytes.length; at += CHUNK) {
     parts.push(String.fromCharCode(...bytes.subarray(at, at + CHUNK)));
   }
@@ -82,12 +83,13 @@ function latin1(bytes: Uint8Array): string {
 }
 
 function declared(start: string): string | null {
+  // Stryker disable next-line OptionalChaining: a match always holds the name.
   return DECLARED_ENCODING.exec(start)?.[1]?.toLowerCase() ?? null;
 }
 
 function utf16(bytes: Uint8Array, label: string): string {
   const text = strict(label, bytes);
-  const name = declared(text.slice(0, 200));
+  const name = declared(text);
   if (name !== null && name !== 'utf-16' && name !== label) {
     throw wrongEncoding('The file is UTF-16 and says it is something else.');
   }
@@ -182,6 +184,7 @@ class Reader {
 
   /** The place of a position further on than the last one asked for. */
   place(index: number): { line: number; column: number } {
+    // Stryker disable next-line EqualityOperator: a tag never starts at a line end.
     while (this.nextLine !== -1 && this.nextLine < index) {
       this.line += 1;
       this.lineStart = this.nextLine + 1;
@@ -337,7 +340,8 @@ class Reader {
   tag(): Tag {
     const at = this.at;
     this.at += 1;
-    const tag: Tag = { raw: this.name(), at, attributes: [], empty: false };
+    const raw = this.name();
+    const attributes: Written[] = [];
     const seen = new Set<string>();
     for (;;) {
       const spaced = this.space();
@@ -354,11 +358,11 @@ class Reader {
       this.space();
       this.expect('=');
       this.space();
-      tag.attributes.push({ name, value: this.value(), at: start });
+      attributes.push({ name, value: this.value(), at: start });
     }
-    tag.empty = this.source.charAt(this.at) === '/';
-    this.expect(tag.empty ? '/>' : '>');
-    return tag;
+    const empty = this.source.charAt(this.at) === '/';
+    this.expect(empty ? '/>' : '>');
+    return { raw, at, attributes, empty };
   }
 
   /** The prefix and the local part of a name. */
@@ -394,6 +398,7 @@ class Reader {
   /** Takes up the declarations of a tag and gives back the other attributes. */
   declarations(tag: Tag): { rest: Written[]; declared: string[] } {
     const rest: Written[] = [];
+    // Stryker disable next-line ArrayDeclaration: a prefix nobody declared has nothing to forget.
     const declared: string[] = [];
     for (const attribute of tag.attributes) {
       const [prefix, local] = this.qualified(attribute.name, attribute.at);
@@ -409,6 +414,7 @@ class Reader {
   }
 
   attributes(written: Written[]): ReadonlyMap<string, string> {
+    // Stryker disable next-line ConditionalExpression: this only saves memory.
     if (written.length === 0) return NO_ATTRIBUTES;
     const all = new Map<string, string>();
     for (const { name, value, at } of written) {
@@ -451,6 +457,7 @@ class Reader {
   }
 
   forget({ declared }: Open): void {
+    // Stryker disable next-line OptionalChaining: what was declared is there.
     for (const prefix of declared) this.prefixes.get(prefix)?.pop();
   }
 
