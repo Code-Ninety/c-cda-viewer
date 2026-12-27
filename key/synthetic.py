@@ -19,16 +19,19 @@ def main():
     rules = schematron.load(only(fetch("schematron", SOURCES["schematron"]), "validation/*.sch"))
     data = json.loads((HERE.parent / "src" / "core" / "rules.json").read_text())
     dice = random.Random(3)
-    kept, broken, held = [], set(), set()
+    kept, broken, held, seen = [], set(), set(), set()
     for template in data["templates"]:
         facts = {name: data["rules"][name] for name in template["rules"]}
-        texts = [record(template, facts.values(), dice) for _ in range(ROUNDS)]
-        for text in sorted(texts, key=len):
+        roots = [record(template, facts.values(), dice) for _ in range(ROUNDS)]
+        for root in sorted(roots, key=lambda one: len(write(one))):
+            text = whole(root)
             found = schematron.failures(etree.fromstring(text.encode()), rules, set(data["rules"]))
             fails = {rule for _, rule in found}
             holds = set(facts) - fails
-            if fails <= broken and holds <= held:
+            forms = {form(root, fact, name in fails) for name, fact in facts.items()}
+            if fails <= broken and holds <= held and forms <= seen:
                 continue
+            seen |= forms
             broken |= fails
             held |= holds
             kept.append({"text": text, "failures": [list(one) for one in found]})
@@ -60,10 +63,26 @@ def record(template, facts, dice):
                 if key == "count" and "holding" in fact:
                     for _ in range(dice.choice((0, 1, 1, 2))):
                         grow(last, fact["holding"], dice)
+    return root
+
+
+def whole(root):
     text = write(root)
-    if template["of"] == "section":
+    if root["name"] == "section":
         return SHELL.format(f"<component><structuredBody><component>{text}</component></structuredBody></component>")
     return SHELL.format("").replace("></ClinicalDocument>", ">" + text[len("<ClinicalDocument>"):])
+
+
+def form(root, fact, broken):
+    """The kind of rule and how often each of its paths is there, up to twice: every form is kept once."""
+    paths = [key for key in ("if", "in", "count", "other", "holding") if key in fact]
+    counts = []
+    for key in paths:
+        starts = follow(root, fact["in"]) if key == "count" and "in" in fact else [root]
+        starts = follow(root, fact["count"]) if key == "holding" else starts
+        counts.append(tuple(sorted({min(len(follow(one, fact[key])), 2) for one in starts})))
+    empty = "nullFlavor" in root.get("attributes", {})
+    return (fact["kind"], fact.get("is"), *paths, *counts, empty, broken)
 
 
 def own(template):
