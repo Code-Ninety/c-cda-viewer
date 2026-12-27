@@ -136,7 +136,7 @@ function readSection(element: XmlElement, index: Index): Section {
 /** The sections directly below a body or a section. What stands between them is told in `notices`. */
 export function readSections(parent: XmlElement, index: Index, notices: Notice[]): Section[] {
   for (const one of children(parent, 'component')) {
-    leftOver(notices, one, 'a component', { all: ['section'] });
+    leftOver(notices, one, 'a component', { once: [], all: ['section'] });
   }
   return at(parent, 'component', 'section').map((one) => readSection(one, index));
 }

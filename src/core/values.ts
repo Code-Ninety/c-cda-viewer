@@ -150,7 +150,7 @@ export function leftOver(
   notices: Notice[],
   element: XmlElement,
   where: string,
-  { once = [], all = [] }: { once?: readonly string[]; all?: readonly string[] },
+  { once, all }: { once: readonly string[]; all: readonly string[] },
 ): void {
   const known = [...TECHNICAL, ...all];
   const waited = new Set(once);
@@ -180,7 +180,8 @@ const ADDRESS_ENDS = ['city', 'state', 'postalCode', 'country', 'useablePeriod']
 export function addressText(element: XmlElement): string {
   const street = element.children.flatMap((one) => {
     if (typeof one === 'string') return [fold(one)];
-    return ADDRESS_ENDS.includes(one.name) ? [] : [fold(textContent(one))];
+    const placed = one.namespace === HL7 && ADDRESS_ENDS.includes(one.name);
+    return placed ? [] : [fold(textContent(one))];
   });
   const part = (name: string) =>
     children(element, name)

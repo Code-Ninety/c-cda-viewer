@@ -3,7 +3,9 @@ import { describe, expect, test } from 'vitest';
 import {
   addressText,
   nameText,
+  notice,
   nullFlavorText,
+  quoted,
   readCode,
   telecomText,
   timeText,
@@ -114,5 +116,47 @@ describe('readCode', () => {
   test('nothing to show is null', () => {
     expect(code('nullFlavor="UNK"')).toBeNull();
     expect(readCode(undefined)).toBeNull();
+  });
+});
+
+describe('small things that would be wrong in silence', () => {
+  test.each(['19750001', '19750500', '20230431', '20230631', '20230931', '20231131'])(
+    'no such day: %s',
+    (value) => expect(timeText(value)).toBeNull(),
+  );
+  test('children of another namespace are no part of HL7, but their words stay', () => {
+    expect(readCode(one('<originalText xmlns="urn:other">a</originalText>'))).toBeNull();
+    expect(addressText(one('<city xmlns="urn:other">Oslo</city><city>Bergen</city>'))).toBe(
+      'Oslo, Bergen',
+    );
+  });
+  test('text in pieces is one word', () => {
+    expect(nameText(one('<given>An<x/>na</given>'))).toBe('Anna');
+    expect(
+      addressText(one('<state>N</state><postalCode>1</postalCode><postalCode>2</postalCode>')),
+    ).toBe('N 1 2');
+  });
+  test('an address keeps elements it does not know', () => {
+    expect(addressText(one('<county>Viken</county><country>NO</country>'))).toBe('Viken, NO');
+  });
+  test('only a scheme at the start is taken away', () => {
+    expect(telecomText('http://x/tel:1')).toBe('http://x/tel:1');
+  });
+  test('the first translation with words', () => {
+    const code =
+      '<translation code="1"/><translation displayName=" Flu "/><translation displayName="B"/>';
+    expect(readCode(one(code))?.text).toBe('Flu');
+  });
+  test('a value of 200 characters is whole, a longer one is cut', () => {
+    expect(quoted('a'.repeat(200))).toBe(`"${'a'.repeat(200)}"`);
+    expect(quoted('a'.repeat(201))).toBe(`"${'a'.repeat(200)}…"`);
+  });
+  test('a notice is one line with its place', () => {
+    expect(notice('missing', 'a\nb\tc\u0007', { line: 3, column: 4 })).toEqual({
+      kind: 'missing',
+      message: 'a b c\uFFFD',
+      line: 3,
+      column: 4,
+    });
   });
 });

@@ -208,3 +208,56 @@ test('no word is lost, whatever stands inside what', () => {
     { numRuns: 500 },
   );
 });
+
+describe('blanks and pieces, as they are given back', () => {
+  const look = (inside: string) =>
+    read(inside).content.map((block) =>
+      block.kind === 'paragraph'
+        ? block.content.map((piece) => (piece.kind === 'text' ? piece.text : piece.kind))
+        : block.kind,
+    );
+  test.each([
+    ['blanks at both ends go', ' a  b\u00a0 ', [['a b']]],
+    ['one blank stays between pieces', '<sub>a </sub> b', [['a ', 'b']]],
+    ['a piece of blanks only goes', '<sub>a</sub> <sup> </sup>', [['a']]],
+    ['blanks around a line break go', 'a <br/> b', [['a', 'break', 'b']]],
+    ['also when a piece was only that blank', '<sub>a</sub> <br/>b', [['a', 'break', 'b']]],
+    [
+      'a footnote mark keeps the blanks beside it',
+      'a <footnoteRef IDREF="f1"/> b',
+      [['a ', 'footnoteRef', ' b']],
+    ],
+    ['line breaks alone are nothing', '<br/><br/>', []],
+    [
+      'the same look is one piece',
+      'a<content>b</content><content styleCode="x">c</content>',
+      [['abc']],
+    ],
+    ['another style is another piece', 'a<sub>b</sub>', [['a', 'b']]],
+    ['a revision is another piece', 'a<content revised="insert">b</content>', [['a', 'b']]],
+  ])('%s', (_, inside, expected) => {
+    expect(look(inside)).toEqual(expected);
+  });
+  test('elements of another namespace are not taken for ours', () => {
+    const other = 'xmlns="urn:other"';
+    const { content, notices } = read(`<list ${other}><item>a</item></list>`);
+    expect(content).toEqual([paragraph(plain('a'))]);
+    expect(notices).toHaveLength(2);
+    expect(read(`<list><caption ${other}>b</caption></list>`).content).toMatchObject([
+      { caption: [], items: [[paragraph(plain('b'))]] },
+    ]);
+  });
+  test('every style and span', () => {
+    expect(read('<content styleCode="Emphasis">a</content>').content).toMatchObject([
+      { content: [{ styles: ['emphasis'] }] },
+    ]);
+    const spans = ['12', '1000', '1001', '01000', 'x12', '12x'].map((span) => {
+      const [table] = read(`<table><tr><td rowspan="${span}">a</td></tr></table>`).content;
+      return table?.kind === 'table' && table.body[0]?.[0]?.rowSpan;
+    });
+    expect(spans).toEqual([12, 1000, 1, 1, 1, 1]);
+  });
+  test('a footnote nobody numbered', () => {
+    expect(read('<footnote ID="new">a</footnote>').content).toMatchObject([{ number: 0 }]);
+  });
+});
