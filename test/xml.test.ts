@@ -291,3 +291,221 @@ describe('any input', () => {
     );
   });
 });
+
+describe('every reason to refuse has its sentence', () => {
+  const told = (input: string | Uint8Array) => {
+    try {
+      readXml(input);
+    } catch (error) {
+      if (error instanceof ReadError) return `${error.line}:${error.column} ${error.message}`;
+      throw error;
+    }
+    return 'read';
+  };
+  test.each<[string, string]>([
+    ['x', '1:1 This is not an XML document.'],
+    ['<', '1:2 A name is expected here.'],
+    ['<a', '1:3 A tag is not complete.'],
+    ['<a b', '1:5 The markup is not complete.'],
+    ['<a/', '1:3 The markup is not complete.'],
+    ['<a b="1"c="2"/>', '1:9 A tag is not complete.'],
+    ['<a b="1" b="2"/>', '1:10 An attribute stands twice.'],
+    ['<a b=1/>', '1:6 An attribute value needs quotes.'],
+    ['<a b="12<"/>', '1:9 A "<" may not stand in an attribute.'],
+    ['<a b="&amp;1<"/>', '1:13 A "<" may not stand in an attribute.'],
+    ['<a b="1', '1:6 The file ends inside markup.'],
+    ['<a>1\u0001</a>', '1:5 The file holds a character XML does not allow.'],
+    ['<a><!--\u0001--></a>', '1:8 The file holds a character XML does not allow.'],
+    ['<a><![CDATA[1\u0001]]></a>', '1:14 The file holds a character XML does not allow.'],
+    ['<a><?b \u0001?></a>', '1:8 The file holds a character XML does not allow.'],
+    ['<a b="\u0001"/>', '1:7 The file holds a character XML does not allow.'],
+    ['<a>&#xD800;</a>', '1:4 A numbered character is not allowed in XML.'],
+    ['<a>&#x110000;</a>', '1:4 A numbered character is not allowed in XML.'],
+    ['<a>&;</a>', '1:4 An "&" does not start a reference.'],
+    ['<a>&nbsp;</a>', '1:4 Only the five named entities of XML are read.'],
+    ['<a>12]]></a>', '1:6 "]]>" may not stand in text.'],
+    ['<a><!-- 1 -- 2 --></a>', '1:11 A comment may not hold "--".'],
+    ['<a><!--->', '1:4 The file ends inside markup.'],
+    ['<a><?xml?></a>', '1:4 The XML declaration may only stand at the start.'],
+    ['<a><?b:c?></a>', '1:4 This name may not have a colon.'],
+    ['<a><?b/?></a>', '1:7 A processing instruction is not complete.'],
+    ['<?xml version="2.0"?><a/>', '1:1 The XML declaration cannot be read.'],
+    ['<?xml version="1.1"?><a/>', '1:1 XML 1.1 is not read, only XML 1.0.'],
+    ['<!DOCTYPE a><a/>', '1:1 A file with a document type declaration is not read.'],
+    ['<a>', '1:4 The file ends before its last end tag.'],
+    ['<a></b>', '1:4 An end tag does not fit.'],
+    ['<a></a x>', '1:8 The markup is not complete.'],
+    ['<a/><b/>', '1:5 Something stands after the end.'],
+    ['<:a/>', '1:1 A name has a colon where it may not.'],
+    ['<a:/>', '1:1 A name has a colon where it may not.'],
+    ['<a:b:c/>', '1:1 A name has a colon where it may not.'],
+    ['<a:1/>', '1:1 A name has a colon where it may not.'],
+    ['<a:b/>', '1:1 A prefix is used that nobody declared.'],
+    ['<a b:c="1"/>', '1:4 A prefix is used that nobody declared.'],
+    ['<xmlns:a/>', '1:1 No element may be "xmlns".'],
+    ['<a xmlns:xmlns="u"/>', '1:4 A namespace is declared as it may not be.'],
+    ['<a xmlns="http://www.w3.org/2000/xmlns/"/>', '1:4 A namespace is declared as it may not be.'],
+    ['<a xmlns:xml="u"/>', '1:4 A namespace is declared as it may not be.'],
+    [
+      '<a xmlns:b="http://www.w3.org/XML/1998/namespace"/>',
+      '1:4 A namespace is declared as it may not be.',
+    ],
+    ['<a xmlns:b=""/>', '1:4 A namespace is declared as it may not be.'],
+    ['<a xmlns:p="u" xmlns:q="u" p:b="1" q:b="2"/>', '1:36 An attribute stands twice.'],
+    [
+      `<a${Array.from({ length: 1001 }, (_, i) => ` a${i}=""`).join('')}/>`,
+      '1:7894 An element has too many attributes.',
+    ],
+    ['<a>'.repeat(201), '1:601 The elements stand too deep inside one another.'],
+  ])('%s', (input, expected) => expect(told(input)).toBe(expected));
+
+  test('a file with too many elements, and one that is too large', () => {
+    expect(() => readXml('<a><b/><b/></a>', { elements: 2 })).toThrow(
+      'The file has too many elements.',
+    );
+    expect(() => readXml('<a/>', { size: 3 })).toThrow('The file is too large.');
+  });
+  test('the error has a name of its own', () => {
+    expect(new ReadError('syntax', 'x', 1, 1).name).toBe('ReadError');
+  });
+
+  const saying = (encoding: string, text = '') =>
+    `<?xml version="1.0" encoding="${encoding}"?><a>${text}</a>`;
+  const notFitting = '1:1 The bytes of the file do not fit its encoding.';
+  test.each<[string, Uint8Array, string]>([
+    ['UTF-8 with a wrong byte', Uint8Array.of(0x3c, 0x61, 0x3e, 0xff), notFitting],
+    ['UTF-16 with half a character', Uint8Array.of(0xff, 0xfe, 0x3c), notFitting],
+    [
+      'UTF-16 without a mark',
+      Buffer.from('<a/>', 'utf16le'),
+      '1:1 UTF-16 is only read with its mark.',
+    ],
+    [
+      'UTF-16 without a mark, the other way',
+      Buffer.from('<a/>', 'utf16le').swap16(),
+      '1:1 UTF-16 is only read with its mark.',
+    ],
+    [
+      'UTF-16 that says UTF-8',
+      Buffer.from(`\uFEFF${saying('UTF-8')}`, 'utf16le'),
+      '1:1 The file is UTF-16 and says it is something else.',
+    ],
+    ['UTF-16 that says so', Buffer.from(`\uFEFF${saying('UTF-16')}`, 'utf16le'), 'read'],
+    ['UTF-16 that says which', Buffer.from(`\uFEFF${saying('UTF-16LE')}`, 'utf16le'), 'read'],
+    [
+      'UTF-16 that says the other',
+      Buffer.from(`\uFEFF${saying('UTF-16BE')}`, 'utf16le'),
+      '1:1 The file is UTF-16 and says it is something else.',
+    ],
+    [
+      'UTF-8 that says UTF-16LE',
+      bytes(saying('UTF-16LE')),
+      '1:1 The file is not in the encoding it names.',
+    ],
+    [
+      'a mark of UTF-8 and another name',
+      bytes(`\uFEFF${saying('ISO-8859-1')}`),
+      '1:1 The file is not in the encoding it names.',
+    ],
+    ['a mark of UTF-8 and its name', bytes(`\uFEFF${saying('utf-8')}`), 'read'],
+    [
+      'an encoding nobody reads',
+      bytes(saying('KOI8-R')),
+      '1:1 The encoding of the file is not one that is read.',
+    ],
+    [
+      'US-ASCII with more',
+      Buffer.from(saying('US-ASCII', '\u0080'), 'latin1'),
+      '1:1 The file says US-ASCII and holds other bytes.',
+    ],
+    ['a first byte of a mark alone', Uint8Array.of(0xff, 0x3c), notFitting],
+    ['the other first byte alone', Uint8Array.of(0xfe, 0x3c), notFitting],
+    ['a second byte of a mark alone', Uint8Array.of(0x3c, 0xfe), notFitting],
+    ['the other second byte alone', Uint8Array.of(0x3c, 0xff), notFitting],
+  ])('%s', (_, file, expected) => expect(told(file)).toBe(expected));
+});
+
+describe('what has to be read, also when it looks odd', () => {
+  test('windows-1252, also beyond the first 8192 bytes', () => {
+    const start = `<?xml version='1.0' encoding='windows-1252'?><a>${'x'.repeat(9000)}`;
+    const all = Buffer.from([...Array(128).keys()].map((n) => n + 128));
+    const file = Buffer.concat([Buffer.from(start), all, Buffer.from('</a>')]);
+    // Written out, because TextDecoder in some versions of Node takes it for ISO-8859-1.
+    const expected = `€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008DŽ\u008F\u0090‘’“”•–—˜™š›œ\u009DžŸ${all.subarray(32).toString('latin1')}`;
+    expect(textOf(readXml(file)).slice(9000)).toBe(expected);
+  });
+  test.each([
+    `<?xml  version = '1.0'  encoding = 'a-1.B_'  standalone = 'yes' ?><a/>`,
+    `<?xml\tversion="1.0"\nstandalone="no"?><a/>`,
+    `<?xml version="1.05"?><a/>`,
+    `<?xml version='1.05'?><a/>`,
+    '<?xmlish?><a/>',
+    '<!--1--> <?b?>\n<a/> <!--2--><?c d?> ',
+    '<a><!----></a >',
+    '<a><!--->--></a>',
+    '<a b = "1"\n/>',
+    '<a xml:lang="en"/>',
+    '<a xmlns:xml="http://www.w3.org/XML/1998/namespace"/>',
+    '<a xmlns:p="u" xmlns=""/>',
+  ])('%s', (input) => expect(readXml(input).name).toBe('a'));
+  test.each([
+    `<?xml version="1.0"encoding="UTF-8"?><a/>`,
+    `<?xml version="1.0" encoding=""?><a/>`,
+    `<?xml version="1.0" encoding='1'?><a/>`,
+    `<?xml version="1.0" standalone="maybe"?><a/>`,
+    `<?xml version="1.0" standalone='maybe'?><a/>`,
+    `<?xml version="1." ?><a/>`,
+    `<?xml version='1.' ?><a/>`,
+    `<?xml?><a/>`,
+  ])('and refuses %s', (input) => {
+    expect(problem(input)).toBe('syntax 1:1');
+  });
+  test('the last character there is, and names from every range', () => {
+    expect(textOf(readXml('<a>&#x10FFFF;&#1114111;</a>'))).toBe('\u{10FFFF}\u{10FFFF}');
+    for (const name of [
+      'É',
+      'Ω',
+      '\u200C',
+      '⁰',
+      'Ⰰ',
+      '中',
+      '\uFDF0',
+      '𐀀',
+      'a\u00B7',
+      'a\u0300',
+      'a\u203F',
+      'a.1-_',
+    ]) {
+      expect(readXml(`<${name}/>`).name).toBe(name);
+    }
+    for (const name of ['\u00D7', '\u037E', '\u2000', '\uFFFE', '-a', '1']) {
+      expect(problem(`<${name}/>`)).toBe('syntax 1:2');
+    }
+  });
+  test('two CDATA pieces side by side, and brackets at their ends', () => {
+    expect(readXml('<a><![CDATA[1]]><![CDATA[]]><![CDATA[]2]]]></a>').children).toEqual(['1]2]']);
+  });
+  test('an element without text has no children', () => {
+    expect(readXml('<a><!--1--><![CDATA[]]></a>').children).toEqual([]);
+    expect(readXml('<a><b/><c/></a>').children).toHaveLength(2);
+  });
+  test('a default namespace that is taken back, and one that ends with its element', () => {
+    const root = readXml('<a xmlns="u"><b xmlns=""><c/></b><d/><p:e xmlns:p="v"/></a>');
+    expect(elements(root).map(({ namespace }) => namespace)).toEqual(['u', '', '', 'u', 'v']);
+    expect(problem('<a><b xmlns:p="v"></b><p:c/></a>')).toBe('namespace 1:23');
+    expect(
+      readXml('<a xml:lang="en"/>').attributes.get('{http://www.w3.org/XML/1998/namespace}lang'),
+    ).toBe('en');
+  });
+  test('lines and columns after line ends of every kind', () => {
+    const root = readXml('<a>\r\n<b/>\r  <c/>\n\n<d/></a>');
+    expect(elements(root).map(({ line, column }) => [line, column])).toEqual([
+      [1, 1],
+      [2, 1],
+      [3, 3],
+      [5, 1],
+    ]);
+    expect(problem('<a>\n\n1 &</a>')).toBe('syntax 3:3');
+    expect(problem('<a>\n&')).toBe('syntax 2:1');
+  });
+});
