@@ -29,6 +29,8 @@ let page = readFileSync('src/page/index.html', 'utf8');
 fill('POLICY', `<meta http-equiv="Content-Security-Policy" content="${policy}" />`);
 fill('STYLE', `<style>${style}</style>`);
 fill('SCRIPT', `<script>${script}</script>`);
+// Windows shells write other characters wrongly into a file, and the hashes would no longer fit.
+if (/[^\t\n\x20-\x7e]/u.test(page)) throw new Error('The page holds a character beyond ASCII.');
 mkdirSync('dist-page', { recursive: true });
 writeFileSync('dist-page/index.html', page);
 

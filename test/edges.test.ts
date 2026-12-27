@@ -136,6 +136,7 @@ describe('the command', () => {
     let told = '';
     const code = await run(['a'], {
       version: '1',
+      page: () => '',
       read: () => Promise.reject('closed'),
       out: () => undefined,
       err: (text) => {
@@ -152,6 +153,7 @@ describe('the command', () => {
     );
     await run(['--check', 'a'], {
       version: '1',
+      page: () => '',
       read: () => Promise.resolve(Buffer.from(one)),
       out: (text) => {
         printed += text;

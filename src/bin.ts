@@ -16,6 +16,7 @@ const { version } = JSON.parse(
 process.exitCode = await run(process.argv.slice(2), {
   version,
   read: (path) => readBytes(path === '-' ? process.stdin : createReadStream(path), LIMITS.size),
+  page: () => readFileSync(new URL('../dist-page/index.html', import.meta.url), 'utf8'),
   out: (text) => process.stdout.write(text),
   err: (text) => process.stderr.write(text),
 });

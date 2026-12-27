@@ -20,7 +20,7 @@ toText(document: ClinicalDocument): string
 class ReadError extends Error { code: ReadProblem; line: number; column: number }
 const LIMITS: Limits                                                         // frozen; what you leave out of limits stays
 ```
-**Command:** `c-cda-viewer [--check] [--json] <file>...`, `-` for standard input. Codes: 0 read, or nothing found; 1 `--check` found something; 2 a file could not be read, the output could not be written, or `--check` had no rules for the document itself (then only its sections were checked, or nothing). One bad file does not stop the others. `file:line:column: message [rule]`.
+**Command:** `c-cda-viewer [--check] [--json] <file>...`, `-` for standard input. `c-cda-viewer --page` writes the page to standard output. Codes: 0 read, or nothing found; 1 `--check` found something; 2 a file could not be read, the output could not be written, or `--check` had no rules for the document itself (then only its sections were checked, or nothing). One bad file does not stop the others. `file:line:column: message [rule]`.
 
 **Page:** file picker, dropping a file, one official example, "Close the record". A list of the sections, the record, the notices in their places, the check in its own part. Prints well. Works by keyboard, with a screen reader and on a phone 360 pixels wide. Names the tests look for: `scripts/check-page.ts`.
 

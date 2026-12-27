@@ -43,8 +43,9 @@ if (title !== 'Note' || rule === undefined || !toText(document).includes('Note')
   assert.match(check.stdout, /^-:1:1: ClinicalDocument must have .+ \[1198-\d+\]$/m);
   assert.equal(command(['--version']).stdout, `${version}\n`);
   assert.equal(command(['no-such-file']).status, 2);
+  assert.equal(command(['--page']).stdout, readFileSync('dist-page/index.html', 'utf8'));
 
-  console.log(`${packed.filename}: library, types and command work`);
+  console.log(`${packed.filename}: library, types, command and page work`);
 } finally {
   rmSync(folder, { recursive: true, force: true });
 }

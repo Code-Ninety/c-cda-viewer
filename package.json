@@ -1,13 +1,14 @@
 {
   "name": "c-cda-viewer",
   "version": "0.1.0",
-  "description": "Read C-CDA health records in the browser or on the command line: every section in plain view, what is missing marked, nothing sent",
+  "description": "CDA viewer: reads C-CDA (CCDA) health records in your browser, marks what is missing, sends nothing",
   "license": "MIT",
   "author": "Code Ninety <engineering@codeninety.com>",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Code-Ninety/c-cda-viewer.git"
   },
+  "homepage": "https://codeninety.com/industries/healthcare",
   "bugs": "https://github.com/Code-Ninety/c-cda-viewer/issues",
   "type": "module",
   "sideEffects": false,
@@ -24,6 +25,7 @@
   },
   "files": [
     "dist",
+    "dist-page",
     "CHANGELOG.md",
     "NOTICE.md"
   ],
@@ -36,6 +38,7 @@
     "lint": "biome check --error-on-warnings .",
     "types": "tsc -p tsconfig.json && tsc -p tsconfig.page.json",
     "test": "vitest run",
+    "official": "vitest run test/official-",
     "coverage": "vitest run --coverage",
     "mutation": "stryker run",
     "size": "node scripts/size.ts",
@@ -64,10 +67,10 @@
     "c-cda",
     "ccda",
     "cda",
-    "hl7",
     "cda-viewer",
     "ccda-viewer",
+    "hl7",
     "health-records",
-    "clinical-document"
+    "ccda-validator"
   ]
 }
