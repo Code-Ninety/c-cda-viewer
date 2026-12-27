@@ -18,8 +18,11 @@ describe('the header of an official sample', () => {
       confidentiality: { code: 'N', text: 'normal' },
       language: 'eng',
       attached: null,
-      notices: [],
     });
+    expect(said(document)).toEqual([
+      'notShown: Not shown from the patient: providerOrganization, maritalStatusCode, religiousAffiliationCode, raceCode, guardian, birthplace.',
+      'notShown: Not shown from the header: setId, versionNumber, dataEnterer, informant, informationRecipient, legalAuthenticator, authenticator, participant (2).',
+    ]);
     expect(document.templates[0]).toEqual({
       root: '2.16.840.1.113883.10.20.22.1.14',
       extension: '',
@@ -250,4 +253,106 @@ test('a long section list and deep sections are read in time', () => {
   const deep = record(`<component><structuredBody>${open}${close}</structuredBody></component>`);
   expect(flat(readDocument(deep).sections)).toHaveLength(90);
   expect(performance.now() - start).toBeLessThan(5000);
+});
+
+describe('nothing the file holds is left out in silence', () => {
+  const section = (title: string) =>
+    `<component><section><title>${title}</title><text>${title}</text></section></component>`;
+  test('a second body, of either kind', () => {
+    const body = (inside: string) => `<component>${inside}</component>`;
+    const document = header(
+      body(`<structuredBody>${section('A')}</structuredBody>`) +
+        body(`<structuredBody>${section('B')}</structuredBody>`) +
+        body('<nonXMLBody><text>third</text></nonXMLBody>'),
+    );
+    expect(document.sections.map(({ title }) => title)).toEqual(['A', 'B']);
+    expect(document.attached?.text).toBe('third');
+  });
+  test('a second text of a section', () => {
+    const [one] = readDocument(
+      sections('<title>A</title><text>first</text><text>second</text>'),
+    ).sections;
+    expect(pieces(one?.content ?? [])).toEqual(['first', 'second']);
+  });
+  test('parts of a section that have no place in the view', () => {
+    const [one] = readDocument(
+      sections(
+        '<templateId root="1"/><id root="1"/><title>A</title><title>B</title><text>a</text><author/><author/><subject/>',
+      ),
+    ).sections;
+    expect(one?.notices).toMatchObject([
+      { kind: 'notShown', message: 'Not shown from here: title, author (2), subject.' },
+    ]);
+  });
+  test('what stands between bodies and sections', () => {
+    const document = header(
+      '<component><structuredBody><code/><component>lost<section><title>A</title><text>a</text><component><b/></component></section></component></structuredBody>loose</component><component><nonXMLBody><text>1</text></nonXMLBody></component><component><nonXMLBody/></component>',
+    );
+    expect(said(document).filter((one) => one.startsWith('notShown'))).toEqual([
+      'notShown: Another attached file is not shown.',
+      'notShown: Not shown from the body: loose text.',
+      'notShown: Not shown from the body: code.',
+      'notShown: Not shown from a component: loose text.',
+    ]);
+    expect(document.sections[0]?.notices).toMatchObject([
+      { message: 'Not shown from a component: b.' },
+    ]);
+  });
+  test('parts of the header and of the patient', () => {
+    const document = header(
+      '<recordTarget><patientRole><patient><guardian/></patient><providerOrganization/></patientRole></recordTarget><participant/><participant/><x:y xmlns:x="urn:other"/>',
+    );
+    expect(document.notices.filter(({ kind }) => kind === 'notShown')).toMatchObject([
+      { message: 'Not shown from the patient: providerOrganization, guardian.' },
+      { message: 'Not shown from the header: participant (2), y.' },
+    ]);
+  });
+});
+
+describe('the reason stands instead of "missing" wherever the file gives one', () => {
+  test('in the header', () => {
+    const document = header(`<recordTarget nullFlavor="MSK"/>
+      <author><assignedAuthor><assignedPerson><name nullFlavor="ASKU"/></assignedPerson></assignedAuthor></author>
+      <custodian><assignedCustodian><representedCustodianOrganization><name nullFlavor="UNK"/></representedCustodianOrganization></assignedCustodian></custodian>`);
+    expect(said(document)).toEqual([
+      'missing: The record has no title.',
+      'missing: The record has no date.',
+      'noInformation: Patient: hidden for privacy or security (MSK).',
+      'noInformation: Author: asked but not known (ASKU).',
+      'noInformation: Custodian: unknown (UNK).',
+      'missing: The record has no body.',
+    ]);
+  });
+  test('about race and ethnic group', () => {
+    const document = header(
+      '<recordTarget><patientRole><patient><raceCode nullFlavor="ASKU"/><ethnicGroupCode nullFlavor="NI"/></patient></patientRole></recordTarget>',
+    );
+    expect(said(document)).toEqual(
+      expect.arrayContaining([
+        'noInformation: Race: asked but not known (ASKU).',
+        'noInformation: Ethnic group: no information (NI).',
+      ]),
+    );
+  });
+  test('in a section', () => {
+    const [one] = readDocument(
+      sections('<title nullFlavor="NI"/><text nullFlavor="MSK"/>'),
+    ).sections;
+    expect(one?.notices).toMatchObject([
+      { kind: 'noInformation', message: 'Title of this section: no information (NI).' },
+      {
+        kind: 'noInformation',
+        message: 'Text of this section: hidden for privacy or security (MSK).',
+      },
+    ]);
+  });
+});
+
+test('the time of an author that cannot be read is said', () => {
+  const author = (time: string) =>
+    `<author>${time}<assignedAuthor><assignedPerson><name>N</name></assignedPerson></assignedAuthor></author>`;
+  expect(said(header(author('<time value="2013-01-01"/>')))).toContain(
+    'unreadable: The time of the author cannot be read: "2013-01-01"',
+  );
+  expect(said(header(author('<time value="2013"/>'))).join()).not.toContain('author');
 });

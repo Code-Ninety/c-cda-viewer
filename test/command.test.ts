@@ -134,3 +134,50 @@ test('readBytes stops at the limit, before the rest is read', async () => {
   }
   expect([...(await readBytes(two(), 3))]).toEqual([1, 2, 3]);
 });
+
+describe('tables and lists as text', () => {
+  const text = async (inside: string) =>
+    (await command(['x'], { x: sections(`<title>T</title><text>${inside}</text>`) })).out;
+  test('a value never slides under another heading', async () => {
+    const out = await text(`<table><tr><th>Test</th><th>Date</th><th>Value</th></tr>
+      <tr><td rowspan="2">Hb</td><td>May 1</td><td>13</td></tr><tr><td>May 2</td><td>14</td></tr>
+      <tr><td colspan="2">Iron</td><td>9</td></tr></table>`);
+    expect(out).toContain(
+      'Test | Date | Value\nHb | May 1 | 13\n(as above) | May 2 | 14\nIron |  | 9\n',
+    );
+  });
+  test('spans end with their part of the table, and cannot blow it up', async () => {
+    const out = await text(
+      '<table><thead><tr><th rowspan="9">A</th></tr></thead><tbody><tr><td>b</td></tr></tbody></table>',
+    );
+    expect(out).toContain('\nA\nb\n');
+    const wide = '<tr><td colspan="1000" rowspan="1000">x</td></tr>'.repeat(3000);
+    expect((await text(`<table>${wide}</table>`)).length).toBeLessThan(5_000_000);
+  });
+  test('a list that starts an item has lines of its own', async () => {
+    const out = await text('<list><item><list><item>a</item><item>b</item></list></item></list>');
+    expect(out).toContain('\n  -\n    - a\n    - b\n');
+  });
+});
+
+test('--check of a document that names no R2.1 template itself is not a pass', async () => {
+  const old = { 'old.xml': sample('onc-nt-missing-patientname-r11-v2') };
+  const { code, out } = await command(['--check', 'old.xml'], old);
+  expect(code).toBe(2);
+  expect(out).toContain('The document itself names no C-CDA R2.1 template');
+});
+
+test('a failure while writing is told with code 2, not as a finding', async () => {
+  let told = '';
+  const code = await run(['--json', 'x'], {
+    version: '1',
+    read: () => Promise.resolve(new TextEncoder().encode(record(''))),
+    out: () => {
+      throw new RangeError('Invalid string length');
+    },
+    err: (text) => {
+      told += text;
+    },
+  });
+  expect([code, told]).toEqual([2, 'The output cannot be written: Invalid string length\n']);
+});

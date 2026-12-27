@@ -1,4 +1,4 @@
-import { checkDocument } from './core/check.ts';
+import { checkDocument, ONLY_SECTIONS, wholeChecked } from './core/check.ts';
 import { readDocument } from './core/document.ts';
 import { toText } from './core/text.ts';
 import type { CheckReport, ClinicalDocument } from './core/types.ts';
@@ -19,12 +19,12 @@ Shows C-CDA health records as plain text. "-" reads standard input.
 Everything stays on this computer: nothing is sent and nothing is stored.
 
   --check    check against HL7's rules for documents and sections of C-CDA R2.1
-  --json     write the record, or the check, as JSON
+  --json     write the records, or the checks, as a JSON list
   --help     show this text
   --version  show the version
 
 Exit codes: 0 read, or nothing found; 1 --check found something; 2 a file
-could not be read, or --check had no rules for it.
+could not be read, or --check had no rules for the document itself.
 
 Not medical advice, not a certification.
 `;
@@ -57,7 +57,8 @@ function checkText(path: string, { checked, findings }: CheckReport): string {
     (one) => `${path}:${one.line}:${one.column}: ${one.message} [${one.rule}]`,
   );
   const found = findings.length === 0 ? 'nothing found' : plural(findings.length, 'finding');
-  const summary = `${path}: ${found} in ${plural(checked.length, 'template')}.`;
+  const only = wholeChecked({ checked, findings }) ? '' : ` ${ONLY_SECTIONS}`;
+  const summary = `${path}: ${found} in ${plural(checked.length, 'template')}.${only}`;
   return clean(`${[...lines, summary].join('\n')} This is a basic check, not a certification.\n`);
 }
 
@@ -69,7 +70,8 @@ function checked(path: string, document: ClinicalDocument, around: Around): Outc
     around.err(clean(`${path}: ${message}\n`));
     return { code: 2, entry };
   }
-  return { code: report.findings.length > 0 ? 1 : 0, entry, text: checkText(path, report) };
+  const passed = wholeChecked(report) ? 0 : 2;
+  return { code: report.findings.length > 0 ? 1 : passed, entry, text: checkText(path, report) };
 }
 
 function shown(path: string, document: ClinicalDocument): Outcome {
@@ -77,11 +79,15 @@ function shown(path: string, document: ClinicalDocument): Outcome {
   return { code: 0, entry: { path, document: rest }, text: toText(document) };
 }
 
+function reason(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 function problem(path: string, error: unknown): string {
   if (error instanceof ReadError) {
     return `${path}:${error.line}:${error.column}: ${error.message}`;
   }
-  return `${path}: ${error instanceof Error ? error.message : String(error)}`;
+  return `${path}: ${reason(error)}`;
 }
 
 async function one(path: string, check: boolean, around: Around): Promise<Outcome> {
@@ -111,6 +117,15 @@ export async function run(args: readonly string[], around: Around): Promise<numb
     around.err(`${named}${HELP}`);
     return 2;
   }
+  try {
+    return await write(paths, options, around);
+  } catch (error) {
+    around.err(`${clean(`The output cannot be written: ${reason(error)}`)}\n`);
+    return 2;
+  }
+}
+
+async function write(paths: string[], options: string[], around: Around): Promise<number> {
   const asJson = options.includes('--json');
   const entries: object[] = [];
   let worst = 0;

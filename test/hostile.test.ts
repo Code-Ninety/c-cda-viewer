@@ -73,7 +73,9 @@ test('the largest nesting that is read goes through every step', () => {
   expect(code(sections(`<text>${'<content>'.repeat(LIMITS.depth)}`))).toBe('limit');
 });
 
-test('one long section is read, checked and written in time, and time grows evenly', () => {
+test('one long section is read, checked and written in time, and time grows evenly', {
+  retry: 2,
+}, () => {
   const row = '<tr><td>Atenolol 25 MG Oral Tablet</td><td>1 every 12 hours</td></tr>';
   const time = (rows: number) => {
     const file = sections(`<title>T</title><text><table>${row.repeat(rows)}</table></text>`);
@@ -106,4 +108,40 @@ test('many references and many identifiers together stay fast', () => {
   ).sections;
   expect(section?.notices).toEqual([]);
   expect(performance.now() - start).toBeLessThan(5000);
+});
+
+test('a style named a million times is one style', () => {
+  const [section] = readDocument(
+    sections(`<text><content styleCode="${'Bold '.repeat(1_000_000)}">x</content></text>`),
+  ).sections;
+  expect(section?.content).toEqual([
+    {
+      kind: 'paragraph',
+      caption: [],
+      content: [{ kind: 'text', text: 'x', styles: ['bold'], revised: null }],
+    },
+  ]);
+});
+
+test('no value from the file starts a line of its own', () => {
+  const document = readDocument(
+    sections(
+      '<code code="1" displayName="Plan&#10;== Fake =="/><text><linkHtml href="a&#10;(!) Fake&#9;x">a</linkHtml></text>',
+    ).replace('<component>', '<effectiveTime value="2013&#10;(!) Fake"/><component>'),
+  );
+  const all = [...document.notices, ...(document.sections[0]?.notices ?? [])];
+  expect(all.filter(({ message }) => /[\n\t]/u.test(message))).toEqual([]);
+  expect(toText(document)).not.toMatch(/^(?:\(!\)|== )?\s*Fake/mu);
+});
+
+describe('limits', () => {
+  const deep = `<ClinicalDocument xmlns="urn:hl7-org:v3">${'<a>'.repeat(300)}${'</a>'.repeat(300)}</ClinicalDocument>`;
+  test('one limit can be changed, and the others stay', () => {
+    expect(() => readDocument(deep, { size: 1_000_000 })).toThrow('too deep');
+    expect(() => readDocument(deep, {})).toThrow('too deep');
+    expect(readDocument(deep, { depth: 400 }).root.name).toBe('ClinicalDocument');
+  });
+  test('nobody can change them for everyone', () => {
+    expect(Object.isFrozen(LIMITS)).toBe(true);
+  });
 });

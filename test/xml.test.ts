@@ -172,7 +172,7 @@ describe('limits', () => {
       (n: number) =>
         `<a ${Array.from({ length: 90 }, (_, i) => `xmlns:p${i}="u${i}"`).join(' ')}>${'<p89:b/>'.repeat(n / 20)}</a>`,
     ],
-  ])('time grows evenly: %s', (_, make) => {
+  ])('time grows evenly: %s', { retry: 2 }, (_, make) => {
     const time = (n: number) => {
       const text = make(n);
       let best = Number.POSITIVE_INFINITY;

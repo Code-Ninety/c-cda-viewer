@@ -12,6 +12,8 @@ import type {
 import { clean, fold } from './values.ts';
 
 const DEEPEST_INDENT = 8;
+/** Columns kept in line under cells that span. More would let a small file make a huge text. */
+const COLUMNS_IN_LINE = 20;
 
 function inline(piece: Inline): string {
   if (piece.kind === 'break') return '\n';
@@ -24,16 +26,42 @@ function line(content: readonly Inline[]): string[] {
   return content.length === 0 ? [] : content.map(inline).join('').split('\n');
 }
 
-function rowText(row: Row): string {
-  return row.map((cell) => blocksText(cell.content, 0).join(' ')).join(' | ');
+/** Rows with a word in the place of what a cell above or beside covers, so that columns stay in line. */
+function rowsText(rows: readonly Row[]): string[] {
+  /** For each column, how many more rows the cell above covers. */
+  const covered: number[] = [];
+  return rows.map((row) => {
+    const written: string[] = [];
+    const passCovered = () => {
+      for (let left = covered[written.length] ?? 0; left > 0; ) {
+        covered[written.length] = left - 1;
+        written.push('(as above)');
+        left = covered[written.length] ?? 0;
+      }
+    };
+    for (const { content, columnSpan, rowSpan } of row) {
+      passCovered();
+      const end = Math.min(written.length + columnSpan, COLUMNS_IN_LINE);
+      for (let column = written.length; column < end; column += 1) covered[column] = rowSpan - 1;
+      written.push(blocksText(content, 0).join(' '));
+      while (written.length < end) written.push('');
+    }
+    passCovered();
+    for (let column = written.length; column < covered.length; column += 1) {
+      covered[column] = Math.max(0, (covered[column] ?? 0) - 1);
+    }
+    return written.join(' | ');
+  });
 }
 
 function listText(block: Extract<Block, { kind: 'list' }>, level: number): string[] {
   const indent = level < DEEPEST_INDENT ? '  ' : '';
   return block.items.flatMap((item, at) => {
     const mark = block.ordered ? `${at + 1}. ` : '- ';
-    const [first = '', ...rest] = blocksText(item, level + 1);
-    return [`${indent}${mark}${first}`, ...rest.map((one) => `${indent}${one}`)];
+    const lines = blocksText(item, level + 1);
+    if (item[0]?.kind === 'list') lines.unshift('');
+    const [first = '', ...rest] = lines;
+    return [`${indent}${mark}${first}`.trimEnd(), ...rest.map((one) => `${indent}${one}`)];
   });
 }
 
@@ -44,8 +72,8 @@ function blockText(block: Block, level: number): string[] {
     return [`[${block.number}]. ${first}`, ...rest];
   }
   if (block.kind === 'list') return [...line(block.caption), ...listText(block, level)];
-  const rows = [...block.head, ...block.body, ...block.foot];
-  return [...line(block.caption), ...rows.map(rowText)];
+  const rows = [block.head, block.body, block.foot].flatMap(rowsText);
+  return [...line(block.caption), ...rows];
 }
 
 function blocksText(blocks: readonly Block[], level: number): string[] {
